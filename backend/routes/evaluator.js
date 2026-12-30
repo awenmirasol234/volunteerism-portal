@@ -40,7 +40,7 @@ export function createEvaluatorRouter(store) {
 
   router.get('/evaluator/submissions/:id', ...reviewers, handle(async (request, response) => {
     const activity = store.activities.byId(asId(request.params.id));
-    if (!activity) {
+    if (!activity || activity.photo_status !== 'READY') {
       response.status(404).json({ error: 'Submission not found' });
       return;
     }

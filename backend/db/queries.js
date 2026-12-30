@@ -131,7 +131,7 @@ export function createQueryStore(db) {
     activities: {
       byId: db.prepare(`
         SELECT a.id, a.student_id, a.activity_date, a.event_name,
-          a.volunteer_hours, a.notes, a.status,
+          a.volunteer_hours, a.notes, a.status, a.photo_status, a.photo_error,
           a.submitted_at, a.updated_at, u.full_name AS student_name,
           u.student_id AS student_number,
           (SELECT COUNT(*) FROM photos p WHERE p.activity_id = a.id) AS photo_count
@@ -140,7 +140,7 @@ export function createQueryStore(db) {
       `),
       listByStudent: db.prepare(`
         SELECT a.id, a.activity_date, a.event_name, a.volunteer_hours,
-          a.notes, a.status, a.submitted_at, a.updated_at,
+          a.notes, a.status, a.photo_status, a.photo_error, a.submitted_at, a.updated_at,
           (SELECT COUNT(*) FROM photos p WHERE p.activity_id = a.id) AS photo_count
         FROM activities a
         WHERE a.student_id = ?
@@ -149,8 +149,8 @@ export function createQueryStore(db) {
       create: db.prepare(`
         INSERT INTO activities
           (student_id, activity_date, event_name, volunteer_hours, notes,
-           status, submitted_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, 'PENDING', ?, ?)
+           status, photo_status, submitted_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)
       `),
       update: db.prepare(`
         UPDATE activities
@@ -158,18 +158,24 @@ export function createQueryStore(db) {
           notes = ?, status = 'PENDING', updated_at = ?
         WHERE id = ? AND status IN ('PENDING', 'REVISION_REQUESTED')
       `),
+      setPhotoStatus: db.prepare(`
+        UPDATE activities
+        SET photo_status = ?, photo_error = ?, updated_at = ?
+        WHERE id = ?
+      `),
       remove: db.prepare(`
         DELETE FROM activities
         WHERE id = ? AND status IN ('PENDING', 'REVISION_REQUESTED')
       `),
       forEvaluator: db.prepare(`
         SELECT a.id, a.activity_date, a.event_name, a.volunteer_hours,
-          a.notes, a.status, a.submitted_at, a.updated_at,
+          a.notes, a.status, a.photo_status, a.photo_error, a.submitted_at, a.updated_at,
           u.full_name AS student_name, u.student_id AS student_number,
           (SELECT COUNT(*) FROM photos p WHERE p.activity_id = a.id) AS photo_count
         FROM activities a JOIN users u ON u.id = a.student_id
         WHERE (? = '' OR u.student_id LIKE ? OR u.full_name LIKE ?
           OR a.event_name LIKE ?)
+          AND a.photo_status = 'READY'
           AND (? = '' OR a.activity_date = ?)
           AND (? = '' OR a.status = ?)
         ORDER BY CASE a.status
@@ -181,12 +187,13 @@ export function createQueryStore(db) {
       `),
       allForAdmin: db.prepare(`
         SELECT a.id, a.activity_date, a.event_name, a.volunteer_hours,
-          a.notes, a.status, a.submitted_at, a.updated_at,
+          a.notes, a.status, a.photo_status, a.photo_error, a.submitted_at, a.updated_at,
           u.full_name AS student_name, u.student_id AS student_number,
           (SELECT COUNT(*) FROM photos p WHERE p.activity_id = a.id) AS photo_count
         FROM activities a JOIN users u ON u.id = a.student_id
         WHERE (? = '' OR u.student_id LIKE ? OR u.full_name LIKE ?
           OR a.event_name LIKE ?)
+          AND a.photo_status = 'READY'
           AND (? = '' OR a.status = ?)
         ORDER BY a.submitted_at DESC
         LIMIT ? OFFSET ?
@@ -211,6 +218,7 @@ export function createQueryStore(db) {
           COALESCE(SUM(CASE WHEN status = 'APPROVED' THEN volunteer_hours ELSE 0 END), 0)
             AS approved_hours
         FROM activities
+        WHERE photo_status = 'READY'
       `),
     },
     photos: {
@@ -228,6 +236,25 @@ export function createQueryStore(db) {
         VALUES (?, ?, ?, ?, ?, ?)
       `),
       removeForActivity: db.prepare('DELETE FROM photos WHERE activity_id = ?'),
+    },
+    photoJobs: {
+      byId: db.prepare(`
+        SELECT id, activity_id, files_json, replace_existing, created_at
+        FROM photo_jobs WHERE id = ?
+      `),
+      byActivity: db.prepare(`
+        SELECT id, activity_id, files_json, replace_existing, created_at
+        FROM photo_jobs WHERE activity_id = ?
+      `),
+      pending: db.prepare(`
+        SELECT id, activity_id, files_json, replace_existing, created_at
+        FROM photo_jobs ORDER BY id
+      `),
+      create: db.prepare(`
+        INSERT INTO photo_jobs (activity_id, files_json, replace_existing, created_at)
+        VALUES (?, ?, ?, ?)
+      `),
+      remove: db.prepare('DELETE FROM photo_jobs WHERE id = ?'),
     },
     evaluations: {
       create: db.prepare(`
@@ -338,13 +365,15 @@ export function createQueryStore(db) {
       listByStudent: (studentId) => statements.activities.listByStudent.all(studentId),
       create: (studentId, fields, now) => statements.activities.create.run(
         studentId, fields.activityDate, fields.eventName, fields.volunteerHours,
-        fields.notes, now, now,
+        fields.notes, 'PROCESSING', now, now,
       ),
       update: (id, fields, now) => statements.activities.update.run(
         fields.activityDate, fields.eventName, fields.volunteerHours,
         fields.notes, now, id,
       ),
       remove: (id) => statements.activities.remove.run(id),
+      setPhotoStatus: (id, status, error, now) =>
+        statements.activities.setPhotoStatus.run(status, error, now, id),
       forEvaluator({ search = '', date = '', status = '', limit = 50, offset = 0 } = {}) {
         const like = `%${search}%`;
         return statements.activities.forEvaluator.all(
@@ -368,6 +397,16 @@ export function createQueryStore(db) {
         photo.fileSize, now,
       ),
       removeForActivity: (activityId) => statements.photos.removeForActivity.run(activityId),
+    },
+    photoJobs: {
+      byId: (id) => statements.photoJobs.byId.get(id),
+      byActivity: (activityId) => statements.photoJobs.byActivity.all(activityId),
+      pending: () => statements.photoJobs.pending.all(),
+      create: (activityId, files, replaceExisting, createdAt) =>
+        statements.photoJobs.create.run(
+          activityId, JSON.stringify(files), Number(Boolean(replaceExisting)), createdAt,
+        ),
+      remove: (id) => statements.photoJobs.remove.run(id),
     },
     evaluations: {
       create: (activityId, evaluatorId, status, remarks, now) =>

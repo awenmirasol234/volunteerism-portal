@@ -3,6 +3,7 @@ import path from 'node:path';
 import { existsSync } from 'node:fs';
 import { assertMigrationsCurrent } from './migrate.js';
 import { openDatabase } from './db/connection.js';
+import { startPhotoWorker } from './photo-worker.js';
 import { registerRoutes } from './routes/index.js';
 
 const port = Number(process.env.PORT || 3000);
@@ -44,6 +45,7 @@ app.use((request, response, next) => {
 });
 
 registerRoutes(app, store);
+startPhotoWorker(store);
 
 if (existsSync(frontendDirectory)) {
   app.use(express.static(frontendDirectory, { index: 'index.html' }));

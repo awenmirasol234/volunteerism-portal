@@ -39,6 +39,22 @@ const hours = (value) => Number(value || 0).toLocaleString(undefined, {
 
 const statusBadge = (status) => `<span class="status ${String(status).toLowerCase()}">${esc(STATUS_LABELS[status] || status)}</span>`;
 
+function photoStatusBadge(activity) {
+  if (activity.photo_status === 'PROCESSING') return '<span class="photo-status processing">Photos processing…</span>';
+  if (activity.photo_status === 'FAILED') return '<span class="photo-status failed">Photo processing failed</span>';
+  return '';
+}
+
+function photoStatusNotice(activity) {
+  if (activity.photo_status === 'PROCESSING') {
+    return '<div class="notice photo-processing"><strong>Photos are processing in the background.</strong><p>This page will update when they are ready.</p></div>';
+  }
+  if (activity.photo_status === 'FAILED') {
+    return `<div class="notice error"><strong>Photo processing failed.</strong><p>${esc(activity.photo_error || 'Edit the activity and try again.')}</p></div>`;
+  }
+  return '';
+}
+
 const errorText = (error) => esc(error?.message || 'Something went wrong');
 
 function navigate(path) {
@@ -350,6 +366,7 @@ function activityRows(activities, action = true, selectable = false) {
       </div>
       <div class="activity-card-actions">
         ${statusBadge(activity.status)}
+        ${photoStatusBadge(activity)}
         ${activityAction(activity, action)}
       </div>
     </article>`).join('')}</div>`;
@@ -544,6 +561,7 @@ function detailsMarkup(activity, canEdit = false, review = false) {
           </dl>
           ${notesMarkup}
         </section>
+        ${photoStatusNotice(activity)}
         <section class="panel">
           <div class="panel-heading"><div><h2>Supporting photos</h2><p>${activity.photos?.length || 0} compressed images</p></div></div>
           ${photosMarkup}
@@ -573,6 +591,11 @@ async function renderActivityDetail(id) {
       window.alert(error.message);
     }
   });
+  if (activity.photo_status === 'PROCESSING') {
+    setTimeout(() => {
+      if (route() === `/activities/${id}`) renderActivityDetail(id).catch(() => {});
+    }, 1500);
+  }
 }
 
 function submissionTable(items, reviewPath = '/submissions') {

@@ -1,9 +1,18 @@
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openDatabase } from './db/connection.js';
+import { openMigrationDatabase } from './db/connection.js';
 
 const migrationsDirectory = path.resolve('backend/migrations');
+const MIGRATIONS_TABLE = `
+  CREATE TABLE IF NOT EXISTS _migrations (
+    version INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    checksum TEXT NOT NULL,
+    applied_at TEXT NOT NULL
+  )
+`;
 const legacyChecksums = {
   '001_initial_schema.sql': [
     'd7391dc56fd25a171efffdd4c3eede34d4f6687ad2995ed8dee26401f60e83b2',
@@ -85,32 +94,60 @@ export function applyMigrations(store, migrations = loadMigrations()) {
   return migrationState(store, migrations);
 }
 
+function migrationStore(db) {
+  db.exec(MIGRATIONS_TABLE);
+  const applied = db.prepare('SELECT version, name, checksum, applied_at FROM _migrations ORDER BY version');
+  const record = db.prepare('INSERT INTO _migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)');
+  return {
+    db,
+    appliedMigrations: () => applied.all(),
+    recordMigration: (version, name, checksum, appliedAt) =>
+      record.run(version, name, checksum, appliedAt),
+    migrationChecksum: (sql) => createHash('sha256').update(sql).digest('hex'),
+    transaction(callback) {
+      db.exec('BEGIN');
+      try {
+        const value = callback();
+        db.exec('COMMIT');
+        return value;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+  };
+}
+
 export function migrate({ status = false } = {}) {
-  const store = openDatabase();
-  const migrations = loadMigrations();
-  const state = migrationState(store, migrations);
+  const db = openMigrationDatabase();
+  try {
+    const store = migrationStore(db);
+    const migrations = loadMigrations();
+    const state = migrationState(store, migrations);
 
-  if (status) {
-    for (const migration of state) {
-      let label = 'pending';
-      if (migration.applied) label = 'applied';
-      if (migration.modified) label = 'modified';
-      console.log(`${migration.version}\t${migration.name}\t${label}`);
+    if (status) {
+      for (const migration of state) {
+        let label = 'pending';
+        if (migration.applied) label = 'applied';
+        if (migration.modified) label = 'modified';
+        console.log(`${migration.version}\t${migration.name}\t${label}`);
+      }
+      return;
     }
-    return;
-  }
-
-  for (const migration of state.filter((item) => !item.applied)) {
-    store.transaction(() => {
-      store.db.exec(migration.sql);
-      store.recordMigration(
-        migration.version,
-        migration.name,
-        migration.checksum,
-        new Date().toISOString(),
-      );
-    });
-    console.log(`Applied migration ${migration.version}: ${migration.name}`);
+    for (const migration of state.filter((item) => !item.applied)) {
+      store.transaction(() => {
+        store.db.exec(migration.sql);
+        store.recordMigration(
+          migration.version,
+          migration.name,
+          migration.checksum,
+          new Date().toISOString(),
+        );
+      });
+      console.log(`Applied migration ${migration.version}: ${migration.name}`);
+    }
+  } finally {
+    db.close();
   }
 }
 

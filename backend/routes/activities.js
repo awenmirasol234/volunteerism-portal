@@ -1,12 +1,14 @@
 import path from 'node:path';
 import { Router } from 'express';
 import { now, publicUser, requireAuth } from '../auth.js';
+import { queuePhotoJob, removePhotoJobFiles } from '../photo-worker.js';
 import { canEditActivity } from '../permissions.js';
 import {
   cleanActivityFields,
 } from '../validation.js';
 import {
   PHOTO_DIRECTORY,
+  removeFile,
   uploadPhotos,
 } from '../uploads.js';
 import {
@@ -14,9 +16,7 @@ import {
   audit,
   bundle,
   canReadActivity,
-  compressFiles,
   handle,
-  removeCompressed,
   removeStoredPhoto,
   studentOnly,
   uploadErrorHandler,
@@ -40,20 +40,31 @@ export function createActivitiesRouter(store) {
 
   router.post('/activities', ...students, uploadPhotos.array('photos', 10), uploadErrorHandler,
     handle(async (request, response) => {
-      const fields = cleanActivityFields(request.body);
-      if (!request.files?.length) throw new Error('At least one supporting photo is required');
-      const compressed = await compressFiles(request.files);
+      const files = request.files ?? [];
+      let jobId;
+      let persisted = false;
       try {
+        const fields = cleanActivityFields(request.body);
+        if (!files.length) throw new Error('At least one supporting photo is required');
+        const jobFiles = files.map(({ path: filePath, originalname, mimetype }) => ({
+          path: filePath,
+          originalname,
+          mimetype,
+        }));
         const activityId = store.transaction(() => {
-          const result = store.activities.create(request.user.id, fields, now());
+          const createdAt = now();
+          const result = store.activities.create(request.user.id, fields, createdAt);
           const id = Number(result.lastInsertRowid);
-          for (const photo of compressed) store.photos.create(id, photo, now());
+          const job = store.photoJobs.create(id, jobFiles, false, createdAt);
+          jobId = Number(job.lastInsertRowid);
           audit(store, request.user.id, 'ACTIVITY_SUBMITTED', 'ACTIVITY', id);
           return id;
         });
-        response.status(201).json({ activity: bundle(store, activityId) });
+        persisted = true;
+        queuePhotoJob(store, jobId);
+        response.status(202).json({ activity: bundle(store, activityId) });
       } catch (error) {
-        await removeCompressed(compressed);
+        if (!persisted) await Promise.all(files.map((file) => removeFile(file.path)));
         throw error;
       }
     }));
@@ -70,6 +81,7 @@ export function createActivitiesRouter(store) {
       return;
     }
     const photos = activities.flatMap((activity) => store.photos.byActivity(activity.id));
+    const jobs = activities.flatMap((activity) => store.photoJobs.byActivity(activity.id));
     store.transaction(() => {
       for (const id of ids) {
         const result = store.activities.remove(id);
@@ -77,7 +89,10 @@ export function createActivitiesRouter(store) {
         audit(store, request.user.id, 'ACTIVITY_DELETED', 'ACTIVITY', id);
       }
     });
-    await Promise.all(photos.map(removeStoredPhoto));
+    await Promise.all([
+      ...photos.map(removeStoredPhoto),
+      ...jobs.map(removePhotoJobFiles),
+    ]);
     response.json({ ok: true, count: ids.length });
   }));
 
@@ -98,24 +113,37 @@ export function createActivitiesRouter(store) {
         response.status(404).json({ error: 'Activity cannot be edited' });
         return;
       }
-      const fields = cleanActivityFields(request.body);
-      const compressed = await compressFiles(request.files ?? []);
-      let oldPhotos = [];
-      if (compressed.length) oldPhotos = store.photos.byActivity(id);
+      const files = request.files ?? [];
+      if (activity.photo_status === 'PROCESSING' && files.length) {
+        await Promise.all(files.map((file) => removeFile(file.path)));
+        response.status(409).json({ error: 'Photo processing is already in progress' });
+        return;
+      }
+      let jobId;
+      let persisted = false;
       try {
+        const fields = cleanActivityFields(request.body);
+        const jobFiles = files.map(({ path: filePath, originalname, mimetype }) => ({
+          path: filePath,
+          originalname,
+          mimetype,
+        }));
         store.transaction(() => {
-          const result = store.activities.update(id, fields, now());
+          const updatedAt = now();
+          const result = store.activities.update(id, fields, updatedAt);
           if (!result.changes) throw new Error('Activity cannot be edited');
-          if (compressed.length) {
-            store.photos.removeForActivity(id);
-            for (const photo of compressed) store.photos.create(id, photo, now());
+          if (files.length) {
+            store.activities.setPhotoStatus(id, 'PROCESSING', '', updatedAt);
+            const job = store.photoJobs.create(id, jobFiles, true, updatedAt);
+            jobId = Number(job.lastInsertRowid);
           }
           audit(store, request.user.id, 'ACTIVITY_UPDATED', 'ACTIVITY', id);
         });
-        await Promise.all(oldPhotos.map(removeStoredPhoto));
-        response.json({ activity: bundle(store, id) });
+        persisted = true;
+        if (jobId) queuePhotoJob(store, jobId);
+        response.status(jobId ? 202 : 200).json({ activity: bundle(store, id) });
       } catch (error) {
-        await removeCompressed(compressed);
+        if (!persisted) await Promise.all(files.map((file) => removeFile(file.path)));
         throw error;
       }
     }));
@@ -128,12 +156,16 @@ export function createActivitiesRouter(store) {
       return;
     }
     const photos = store.photos.byActivity(id);
+    const jobs = store.photoJobs.byActivity(id);
     store.transaction(() => {
       const result = store.activities.remove(id);
       if (!result.changes) throw new Error('Activity cannot be deleted');
       audit(store, request.user.id, 'ACTIVITY_DELETED', 'ACTIVITY', id);
     });
-    await Promise.all(photos.map(removeStoredPhoto));
+    await Promise.all([
+      ...photos.map(removeStoredPhoto),
+      ...jobs.map(removePhotoJobFiles),
+    ]);
     response.json({ ok: true });
   }));
 

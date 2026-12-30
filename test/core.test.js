@@ -1,14 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { openDatabase } from '../backend/db/connection.js';
 import { applyMigrations, migrationState } from '../backend/migrate.js';
 import { hashPassword, verifyPassword } from '../backend/auth.js';
+import { processPhotoJob } from '../backend/photo-worker.js';
 import { createActivitiesRouter } from '../backend/routes/activities.js';
+import { removeFile } from '../backend/uploads.js';
 import { cleanActivityFields } from '../backend/validation.js';
 
 test('migrations apply once and report current state', async () => {
@@ -18,13 +20,15 @@ test('migrations apply once and report current state', async () => {
     assert.equal(migrationState(store)[0].applied, false);
     applyMigrations(store);
     const state = migrationState(store);
-    assert.equal(state.length, 2);
+    assert.equal(state.length, 3);
     assert.equal(state[0].applied, true);
     assert.equal(state[0].modified, false);
     assert.equal(state[1].applied, true);
     assert.equal(state[1].modified, false);
+    assert.equal(state[2].applied, true);
+    assert.equal(state[2].modified, false);
     applyMigrations(store);
-    assert.equal(store.appliedMigrations().length, 2);
+    assert.equal(store.appliedMigrations().length, 3);
   } finally {
     store.db.close();
     await rm(directory, { recursive: true, force: true });
@@ -72,6 +76,7 @@ test('bulk activity deletion validates every selected record before deleting', a
       },
     },
     photos: { byActivity: () => [] },
+    photoJobs: { byActivity: () => [] },
     audit: { create() {} },
     transaction: (callback) => callback(),
   };
@@ -96,5 +101,49 @@ test('bulk activity deletion validates every selected record before deleting', a
     assert.deepEqual(deleted, [1, 2]);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('background photo jobs attach photos and mark activities ready', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'volunteerism-photo-'));
+  const filePath = path.join(directory, 'photo.png');
+  const photoPath = [];
+  await writeFile(
+    filePath,
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  );
+  let job = {
+    id: 1,
+    activity_id: 4,
+    files_json: JSON.stringify([{ path: filePath, originalname: 'photo.png', mimetype: 'image/png' }]),
+    replace_existing: 0,
+  };
+  let photoStatus = '';
+  const store = {
+    activities: {
+      byId: () => ({ id: 4, student_id: 7 }),
+      setPhotoStatus: (_id, status) => { photoStatus = status; },
+    },
+    photoJobs: {
+      byId: () => job,
+      remove: () => { job = null; },
+    },
+    photos: {
+      create: (_activityId, photo) => photoPath.push(photo.path),
+    },
+    audit: { create() {} },
+    transaction: (callback) => callback(),
+  };
+  try {
+    await processPhotoJob(store, 1);
+    assert.equal(photoStatus, 'READY');
+    assert.equal(photoPath.length, 1);
+    assert.equal(job, null);
+  } finally {
+    await Promise.all(photoPath.map(removeFile));
+    await rm(directory, { recursive: true, force: true });
   }
 });

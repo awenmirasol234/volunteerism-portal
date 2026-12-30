@@ -10,3 +10,7 @@ export function openDatabase(file = path.join(dataDirectory, 'volunteerism.sqlit
   const db = new DatabaseSync(file);
   return createQueryStore(db);
 }
+
+export function openMigrationDatabase(file = path.join(dataDirectory, 'volunteerism.sqlite')) {
+  return new DatabaseSync(file);
+}

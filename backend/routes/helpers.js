@@ -31,7 +31,8 @@ export function bundle(store, id) {
 }
 
 export function canReadActivity(activity, user) {
-  return ownsActivity(activity, user) || canReviewActivity(activity, user);
+  return ownsActivity(activity, user)
+    || (activity?.photo_status === 'READY' && canReviewActivity(activity, user));
 }
 
 export async function compressFiles(files = []) {
