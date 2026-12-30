@@ -10,6 +10,7 @@ const STATUS_LABELS = {
   REJECTED: 'Rejected',
   REVISION_REQUESTED: 'Changes requested',
 };
+const DELETABLE_ACTIVITY_STATUSES = ['PENDING', 'REVISION_REQUESTED'];
 
 const esc = (value) => String(value ?? '')
   .replaceAll('&', '&amp;')
@@ -332,12 +333,13 @@ function evaluationRemark(evaluation) {
   return `<p>${esc(evaluation.remarks)}</p>`;
 }
 
-function activityRows(activities, action = true) {
+function activityRows(activities, action = true, selectable = false) {
   if (!activities?.length) {
     return `<div class="empty">${icon('clipboard')}<div>No activities yet. Start your first record.</div></div>`;
   }
   return `<div class="activity-list">${activities.map((activity) => `
     <article class="activity-card">
+      ${selectable ? `<label class="activity-select"><input class="activity-checkbox" type="checkbox" value="${activity.id}" aria-label="Select ${esc(activity.event_name)}" ${DELETABLE_ACTIVITY_STATUSES.includes(activity.status) ? '' : 'disabled'}></label>` : ''}
       <div class="activity-card-main">
         <h3>${esc(activity.event_name)}</h3>
         <div class="activity-meta">
@@ -374,10 +376,43 @@ async function renderStudentDashboard() {
 
 async function renderStudentActivities() {
   const data = await api('/activities');
+  const activities = data.activities || [];
+  const canBulkDelete = activities.some((activity) => DELETABLE_ACTIVITY_STATUSES.includes(activity.status));
   renderShell(`
     ${pageHeader('Student workspace', 'My activities', 'Every record starts as a small field note.', '<a class="button button-primary" href="#/activities/new">'+icon('plus')+' Add activity</a>')}
-    <section class="panel">${activityRows(data.activities)}</section>
+    <section class="panel">
+      ${activities.length ? `<div class="bulk-toolbar"><label class="select-all"><input id="select-all-activities" type="checkbox" ${canBulkDelete ? '' : 'disabled'}> Select all</label><button class="button button-danger button-small" id="delete-selected-activities" disabled>Delete selected</button></div>` : ''}
+      ${activityRows(activities, true, true)}
+    </section>
   `, '/activities');
+  const checkboxes = [...document.querySelectorAll('.activity-checkbox:not(:disabled)')];
+  const selectAll = document.querySelector('#select-all-activities');
+  const deleteButton = document.querySelector('#delete-selected-activities');
+  if (!selectAll || !deleteButton) return;
+  const syncSelection = () => {
+    const selected = checkboxes.filter((checkbox) => checkbox.checked);
+    deleteButton.disabled = !selected.length;
+    deleteButton.textContent = selected.length ? `Delete selected (${selected.length})` : 'Delete selected';
+    selectAll.checked = checkboxes.length > 0 && selected.length === checkboxes.length;
+    selectAll.indeterminate = selected.length > 0 && selected.length < checkboxes.length;
+  };
+  selectAll.addEventListener('change', () => {
+    checkboxes.forEach((checkbox) => { checkbox.checked = selectAll.checked; });
+    syncSelection();
+  });
+  checkboxes.forEach((checkbox) => checkbox.addEventListener('change', syncSelection));
+  deleteButton.addEventListener('click', async () => {
+    const ids = checkboxes.filter((checkbox) => checkbox.checked).map((checkbox) => Number(checkbox.value));
+    if (!ids.length || !window.confirm(`Delete ${ids.length} ${ids.length === 1 ? 'activity' : 'activities'} and their photos?`)) return;
+    deleteButton.disabled = true;
+    try {
+      await api('/activities', { method: 'DELETE', body: JSON.stringify({ ids }) });
+      await renderStudentActivities();
+    } catch (error) {
+      window.alert(error.message);
+      syncSelection();
+    }
+  });
 }
 
 function activityFormMarkup(activity) {
@@ -519,7 +554,7 @@ function detailsMarkup(activity, canEdit = false, review = false) {
 async function renderActivityDetail(id) {
   const activity = (await api(`/activities/${id}`)).activity;
   const user = currentUser();
-  renderShell(detailsMarkup(activity, user.role === 'STUDENT' && ['PENDING', 'REVISION_REQUESTED'].includes(activity.status)), '/activities');
+  renderShell(detailsMarkup(activity, user.role === 'STUDENT' && DELETABLE_ACTIVITY_STATUSES.includes(activity.status)), '/activities');
   document.querySelector('#delete-activity')?.addEventListener('click', async () => {
     if (!window.confirm('Delete this activity and its photos?')) return;
     try {

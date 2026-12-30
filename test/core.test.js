@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import express from 'express';
 import { openDatabase } from '../backend/db/connection.js';
 import { applyMigrations, migrationState } from '../backend/migrate.js';
 import { hashPassword, verifyPassword } from '../backend/auth.js';
+import { createActivitiesRouter } from '../backend/routes/activities.js';
 import { cleanActivityFields } from '../backend/validation.js';
 
 test('migrations apply once and report current state', async () => {
@@ -42,4 +45,53 @@ test('activity validation rejects invalid hours and dates', () => {
     }),
     /invalid|positive/i,
   );
+});
+
+test('bulk activity deletion validates every selected record before deleting', async () => {
+  const records = new Map([
+    [1, { id: 1, student_id: 7, status: 'PENDING' }],
+    [2, { id: 2, student_id: 7, status: 'REVISION_REQUESTED' }],
+    [3, { id: 3, student_id: 7, status: 'APPROVED' }],
+  ]);
+  const deleted = [];
+  const store = {
+    sessions: {
+      byToken: () => ({ session_id: 1, id: 7, role: 'STUDENT', is_active: 1 }),
+      touch() {},
+    },
+    activities: {
+      byId: (id) => records.get(id),
+      remove: (id) => {
+        if (!records.has(id)) return { changes: 0 };
+        records.delete(id);
+        deleted.push(id);
+        return { changes: 1 };
+      },
+    },
+    photos: { byActivity: () => [] },
+    audit: { create() {} },
+    transaction: (callback) => callback(),
+  };
+  const app = express();
+  app.use(express.json());
+  app.use('/api', createActivitiesRouter(store));
+  const server = createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/api/activities`;
+  const options = {
+    method: 'DELETE',
+    headers: { cookie: 'session=test', 'content-type': 'application/json' },
+  };
+  try {
+    const rejected = await fetch(url, { ...options, body: JSON.stringify({ ids: [1, 3] }) });
+    assert.equal(rejected.status, 404);
+    assert.deepEqual(deleted, []);
+
+    const response = await fetch(url, { ...options, body: JSON.stringify({ ids: [1, 2] }) });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, count: 2 });
+    assert.deepEqual(deleted, [1, 2]);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

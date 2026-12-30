@@ -58,6 +58,29 @@ export function createActivitiesRouter(store) {
       }
     }));
 
+  router.delete('/activities', ...students, handle(async (request, response) => {
+    if (!Array.isArray(request.body?.ids) || !request.body.ids.length) {
+      response.status(400).json({ error: 'At least one activity is required' });
+      return;
+    }
+    const ids = [...new Set(request.body.ids.map(asId))];
+    const activities = ids.map((id) => store.activities.byId(id));
+    if (activities.some((activity) => !activity || !canEditActivity(activity, request.user))) {
+      response.status(404).json({ error: 'One or more activities cannot be deleted' });
+      return;
+    }
+    const photos = activities.flatMap((activity) => store.photos.byActivity(activity.id));
+    store.transaction(() => {
+      for (const id of ids) {
+        const result = store.activities.remove(id);
+        if (!result.changes) throw new Error('One or more activities cannot be deleted');
+        audit(store, request.user.id, 'ACTIVITY_DELETED', 'ACTIVITY', id);
+      }
+    });
+    await Promise.all(photos.map(removeStoredPhoto));
+    response.json({ ok: true, count: ids.length });
+  }));
+
   router.get('/activities/:id', requireAuth.bind(null, store), handle(async (request, response) => {
     const activity = store.activities.byId(asId(request.params.id));
     if (!activity || !canReadActivity(activity, request.user)) {
