@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import multer from 'multer';
 import sharp from 'sharp';
-import { PHOTO_LIMITS } from '../shared/constants.js';
+import { PHOTO_LIMITS } from './constants.js';
 
 export const TEMP_DIRECTORY = path.resolve('backend/storage/temp');
 export const PHOTO_DIRECTORY = path.resolve('backend/storage/photos');

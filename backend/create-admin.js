@@ -3,7 +3,7 @@ import { stdin, stdout } from 'node:process';
 import { assertMigrationsCurrent } from './migrate.js';
 import { openDatabase } from './db/connection.js';
 import { hashPassword, now } from './auth.js';
-import { ROLES } from '../shared/constants.js';
+import { ROLES } from './constants.js';
 import { cleanLoginName, cleanPassword, cleanText } from './validation.js';
 
 function askLine(question) {

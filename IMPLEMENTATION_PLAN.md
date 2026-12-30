@@ -61,6 +61,7 @@ frontend/
 
 backend/
   server.js
+  constants.js
   db/
     connection.js
     queries.js
@@ -72,12 +73,15 @@ backend/
   validation.js
   uploads.js
   routes/
+    index.js
+    helpers.js
+    auth.js
+    activities.js
+    evaluator.js
+    admin.js
   storage/
     temp/
     photos/
-
-shared/
-  constants.js
 ```
 
 The production Express server serves the Vite build and the API from the same
@@ -182,6 +186,10 @@ Test that the runner:
 
 All future schema changes must add a new SQL file to `backend/migrations/`;
 applied migration files must not be edited.
+
+If an already-applied migration must receive a non-functional formatting
+cleanup, the runner may include an explicit legacy checksum allowance for that
+file. Future edits to the cleaned file remain protected by checksum checks.
 
 ## 5. Data Model
 

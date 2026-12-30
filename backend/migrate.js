@@ -4,6 +4,11 @@ import { fileURLToPath } from 'node:url';
 import { openDatabase } from './db/connection.js';
 
 const migrationsDirectory = path.resolve('backend/migrations');
+const legacyChecksums = {
+  '001_initial_schema.sql': [
+    'd7391dc56fd25a171efffdd4c3eede34d4f6687ad2995ed8dee26401f60e83b2',
+  ],
+};
 
 export function loadMigrations(directory = migrationsDirectory) {
   const files = readdirSync(directory, { withFileTypes: true });
@@ -36,11 +41,13 @@ export function migrationState(store, migrations = loadMigrations()) {
   return migrations.map((migration) => {
     const record = applied.get(migration.version);
     const checksum = store.migrationChecksum(migration.sql);
+    const legacy = legacyChecksums[migration.filename] || [];
+    const matchesLegacy = record && legacy.includes(record.checksum);
     return {
       ...migration,
       checksum,
       applied: Boolean(record),
-      modified: Boolean(record && record.checksum !== checksum),
+      modified: Boolean(record && record.checksum !== checksum && !matchesLegacy),
     };
   });
 }
