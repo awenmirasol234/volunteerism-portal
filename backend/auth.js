@@ -83,9 +83,10 @@ export function sessionToken(request) {
   return cookies(request).session;
 }
 
-export function setSessionCookie(response, token, maxAge = SESSION_DAYS * 86400) {
+export function setSessionCookie(response, token, request = null, maxAge = SESSION_DAYS * 86400) {
   let secure = '';
-  if (process.env.NODE_ENV === 'production') secure = '; Secure';
+  const proto = String(request?.headers?.['x-forwarded-proto'] || '').split(',')[0].trim();
+  if (request?.secure || proto === 'https') secure = '; Secure';
   response.setHeader(
     'Set-Cookie',
     `session=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure}`,

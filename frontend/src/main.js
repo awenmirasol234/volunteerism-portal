@@ -1125,10 +1125,16 @@ async function renderRoute() {
 
 async function boot() {
   await loadUser();
-  window.addEventListener('hashchange', () => renderRoute().catch((error) => {
+  const showRouteError = (error) => {
+    if (error?.message === 'Authentication required') {
+      setUser(null);
+      navigate('/login');
+      return;
+    }
     app.innerHTML = `<div class="auth-card-wrap"><div class="auth-card"><h2>Something went wrong</h2><p class="lead">${errorText(error)}</p><a class="button button-primary" href="#/dashboard">Try again</a></div></div>`;
-  }));
-  await renderRoute();
+  };
+  window.addEventListener('hashchange', () => renderRoute().catch(showRouteError));
+  await renderRoute().catch(showRouteError);
 }
 
 boot().catch((error) => {

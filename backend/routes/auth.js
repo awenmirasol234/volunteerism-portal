@@ -54,7 +54,7 @@ export function createAuthRouter(store) {
       return;
     }
     const session = createSession(store, user.id);
-    setSessionCookie(response, session.token);
+    setSessionCookie(response, session.token, request);
     response.json({ user: publicUser(user) });
   }));
 
@@ -102,7 +102,7 @@ export function createAuthRouter(store) {
       store.sessions.removeForUser(request.user.id);
     });
     const session = createSession(store, request.user.id);
-    setSessionCookie(response, session.token);
+    setSessionCookie(response, session.token, request);
     audit(store, request.user.id, 'PASSWORD_CHANGED', 'USER', request.user.id);
     response.json({ user: publicUser(store.users.byId(request.user.id)) });
   }));

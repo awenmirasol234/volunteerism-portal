@@ -7,7 +7,7 @@ import path from 'node:path';
 import express from 'express';
 import { openDatabase } from '../backend/db/connection.js';
 import { applyMigrations, migrationState } from '../backend/migrate.js';
-import { generateRecoveryCode, hashPassword, verifyPassword } from '../backend/auth.js';
+import { generateRecoveryCode, hashPassword, setSessionCookie, verifyPassword } from '../backend/auth.js';
 import { processPhotoJob, startPhotoWorker } from '../backend/photo-worker.js';
 import { createActivitiesRouter } from '../backend/routes/activities.js';
 import { createAdminRouter } from '../backend/routes/admin.js';
@@ -326,6 +326,15 @@ test('admin can delete a single user while protecting self', async () => {
     store.db.close();
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('setSessionCookie sets Secure only for HTTPS requests', () => {
+  const headers = {};
+  const res = { setHeader: (k, v) => { headers[k] = v; } };
+  setSessionCookie(res, 'tok', { headers: { 'x-forwarded-proto': 'http' } });
+  assert.equal(headers['Set-Cookie'].includes('; Secure'), false);
+  setSessionCookie(res, 'tok', { headers: { 'x-forwarded-proto': 'https' } });
+  assert.equal(headers['Set-Cookie'].includes('; Secure'), true);
 });
 
 test('generateRecoveryCode returns a 6-digit numeric code', () => {
