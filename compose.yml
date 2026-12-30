@@ -1,0 +1,25 @@
+services:
+  backend:
+    container_name: volunteerism-backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    volumes:
+      - volunteerism_data:/app/backend/data
+      - volunteerism_photos:/app/backend/storage/photos
+    restart: unless-stopped
+
+  frontend:
+    container_name: volunteerism-frontend
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "8200:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  volunteerism_data:
+  volunteerism_photos:

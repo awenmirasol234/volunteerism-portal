@@ -1,0 +1,16 @@
+node_modules/
+.git/
+test/
+frontend/dist/
+backend/data/
+backend/storage/photos/*
+backend/storage/temp/*
+!backend/storage/photos/.gitkeep
+!backend/storage/temp/.gitkeep
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.md
+.env
+compose.yml
+dev.js
