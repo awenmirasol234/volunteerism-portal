@@ -2,6 +2,7 @@ import path from 'node:path';
 import { Router } from 'express';
 import { now, publicUser, requireAuth } from '../auth.js';
 import { PHOTO_LIMITS } from '../constants.js';
+import { notifyPendingCount } from '../notifications.js';
 import { queuePhotoJob, removePhotoJobFiles } from '../photo-worker.js';
 import { canEditActivity } from '../permissions.js';
 import {
@@ -94,6 +95,7 @@ export function createActivitiesRouter(store) {
       ...photos.map(removeStoredPhoto),
       ...jobs.map(removePhotoJobFiles),
     ]);
+    notifyPendingCount(store);
     response.json({ ok: true, count: ids.length });
   }));
 
@@ -167,6 +169,7 @@ export function createActivitiesRouter(store) {
       ...photos.map(removeStoredPhoto),
       ...jobs.map(removePhotoJobFiles),
     ]);
+    notifyPendingCount(store);
     response.json({ ok: true });
   }));
 

@@ -2,6 +2,7 @@ import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { now } from './auth.js';
 import { PHOTO_LIMITS } from './constants.js';
+import { notifyPendingCount } from './notifications.js';
 import { compressFiles, removeCompressed, audit } from './routes/helpers.js';
 import { PHOTO_DIRECTORY, TEMP_DIRECTORY, removeFile } from './uploads.js';
 
@@ -104,6 +105,7 @@ export async function processPhotoJob(store, jobId) {
       await removeCompressed(compressed);
       return;
     }
+    notifyPendingCount(store, store.activities.byId(job.activity_id));
     await Promise.all(oldPhotos.map((photo) => removeFile(`${PHOTO_DIRECTORY}/${photo.storage_name}`)))
       .catch((error) => console.error(`Unable to remove replaced photos: ${error.message}`));
   } catch (error) {

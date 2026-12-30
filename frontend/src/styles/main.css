@@ -135,6 +135,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .nav-link { display: flex; align-items: center; gap: .72rem; padding: .75rem .75rem; border-radius: 9px; color: #bfd0c7; font-weight: 600; }
 .nav-link:hover, .nav-link.active { color: #fff; background: rgb(255 255 255 / 10%); }
 .nav-link.active { box-shadow: inset 3px 0 var(--yellow); }
+.nav-badge { margin-left: auto; min-width: 1.35rem; height: 1.35rem; padding: 0 .4rem; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; background: #d14334; color: #fff; font-size: .75rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.nav-badge:empty { display: none; }
+.menu-button-wrap { position: relative; display: inline-flex; }
+.menu-dot { position: absolute; top: 2px; right: 2px; width: 8px; height: 8px; border-radius: 50%; background: #d14334; }
+.menu-dot.hidden { display: none; }
 .sidebar-footer { margin-top: auto; border-top: 1px solid rgb(255 255 255 / 11%); padding-top: 1rem; }
 .user-chip { display: flex; gap: .7rem; align-items: center; padding: .5rem .65rem; margin-bottom: .6rem; }
 .avatar { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 50%; color: var(--green-dark); background: var(--yellow); font-weight: 700; }

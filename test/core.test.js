@@ -7,7 +7,8 @@ import path from 'node:path';
 import express from 'express';
 import { openDatabase } from '../backend/db/connection.js';
 import { applyMigrations, migrationState } from '../backend/migrate.js';
-import { generateRecoveryCode, hashPassword, setSessionCookie, verifyPassword } from '../backend/auth.js';
+import { hashPassword, verifyPassword, setSessionCookie, generateRecoveryCode } from '../backend/auth.js';
+import { addEvaluatorStream, notifyPendingCount } from '../backend/notifications.js';
 import { processPhotoJob, startPhotoWorker } from '../backend/photo-worker.js';
 import { createActivitiesRouter } from '../backend/routes/activities.js';
 import { createAdminRouter } from '../backend/routes/admin.js';
@@ -388,5 +389,17 @@ test('GET /api/evaluator/students returns rendered hours and searches by ID or n
     await new Promise((resolve) => server.close(resolve));
     store.db.close();
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('notifyPendingCount broadcasts pending count to evaluator streams', () => {
+  const chunks = [];
+  const remove = addEvaluatorStream({ write: (chunk) => chunks.push(chunk) });
+  try {
+    const count = notifyPendingCount({ activities: { statsAll: () => ({ pending: 3 }) } });
+    assert.equal(count, 3);
+    assert.deepEqual(chunks, ['data: {"count":3}\n\n']);
+  } finally {
+    remove();
   }
 });

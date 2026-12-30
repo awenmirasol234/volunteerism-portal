@@ -12,6 +12,8 @@ const STATUS_LABELS = {
 };
 const DELETABLE_ACTIVITY_STATUSES = ['PENDING', 'REVISION_REQUESTED'];
 const MAX_PHOTOS = 10;
+let pendingCount = 0;
+let notificationStream = null;
 
 const esc = (value) => String(value ?? '')
   .replaceAll('&', '&amp;')
@@ -173,7 +175,7 @@ function shell(content, active = '/dashboard') {
           <nav class="nav">
             ${navFor(user).map(([href, iconName, label]) => `
               <a class="nav-link ${activeClass(active, href)}" href="#${href}">
-                ${icon(iconName)} <span>${esc(label)}</span>
+                ${icon(iconName)} <span>${esc(label)}</span>${user.role === 'EVALUATOR' && href === '/submissions' ? `<span class="nav-badge" id="pending-badge">${pendingCount > 0 ? pendingCount : ''}</span>` : ''}
               </a>`).join('')}
           </nav>
         </div>
@@ -188,7 +190,7 @@ function shell(content, active = '/dashboard') {
       <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
       <main class="main">
         <div class="mobile-bar">
-          <button id="menu-button" aria-label="Open navigation">${icon('menu')}</button>
+          <span class="menu-button-wrap"><button id="menu-button" aria-label="Open navigation">${icon('menu')}</button>${user.role === 'EVALUATOR' ? `<span class="menu-dot${pendingCount > 0 ? '' : ' hidden'}" id="menu-dot"></span>` : ''}</span>
           <div class="brand-mark"><span class="mark">${icon('clipboard')}</span><span>Volunteerism Portal</span></div>
           <span aria-hidden="true"></span>
         </div>
@@ -332,8 +334,40 @@ async function renderChangePassword() {
   });
 }
 
+function updatePendingBadge(count) {
+  pendingCount = Number(count || 0);
+  const badge = document.querySelector('#pending-badge');
+  if (badge) badge.textContent = pendingCount > 0 ? String(pendingCount) : '';
+  const dot = document.querySelector('#menu-dot');
+  if (dot) dot.classList.toggle('hidden', pendingCount <= 0);
+}
+
+function syncEvaluatorNotifications(user) {
+  if (!user || user.role !== 'EVALUATOR') {
+    notificationStream?.close();
+    notificationStream = null;
+    pendingCount = 0;
+    return;
+  }
+  if (notificationStream) return;
+  notificationStream = new EventSource('/api/evaluator/notifications');
+  notificationStream.onmessage = (event) => {
+    try {
+      const nextCount = Number(JSON.parse(event.data)?.count || 0);
+      const increased = nextCount > pendingCount;
+      updatePendingBadge(nextCount);
+      if (increased && (route() === '/dashboard' || route() === '/submissions')) {
+        renderRoute().catch(() => {});
+      }
+    } catch {
+      // Ignore malformed notification events.
+    }
+  };
+}
+
 function attachShell() {
   document.querySelector('#logout-button')?.addEventListener('click', async () => {
+    syncEvaluatorNotifications(null);
     await logout();
     navigate('/login');
   });
@@ -360,6 +394,7 @@ function attachShell() {
 function renderShell(content, active) {
   app.innerHTML = shell(content, active);
   attachShell();
+  syncEvaluatorNotifications(currentUser());
 }
 
 function pageHeader(eyebrow, title, subtitle, action = '') {

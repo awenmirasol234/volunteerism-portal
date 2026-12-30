@@ -8,6 +8,7 @@ import {
   requireRole,
 } from '../auth.js';
 import { ROLES } from '../constants.js';
+import { notifyPendingCount } from '../notifications.js';
 import { removePhotoJobFiles } from '../photo-worker.js';
 import {
   cleanLoginName,
@@ -117,6 +118,7 @@ export function createAdminRouter(store) {
       ...photos.map(removeStoredPhoto),
       ...jobs.map(removePhotoJobFiles),
     ]);
+    notifyPendingCount(store);
     response.json({ ok: true });
   }));
 
