@@ -95,6 +95,19 @@ export function createQueryStore(db) {
         SELECT role, COUNT(*) AS count FROM users GROUP BY role
       `),
       remove: db.prepare('DELETE FROM users WHERE id = ?'),
+      studentsWithHours: db.prepare(`
+        SELECT u.id, u.student_id, u.full_name, u.is_active,
+          COALESCE(SUM(CASE WHEN a.status = 'APPROVED' THEN a.volunteer_hours ELSE 0 END), 0) AS approved_hours,
+          COALESCE(SUM(a.volunteer_hours), 0) AS submitted_hours,
+          COUNT(a.id) AS activity_count
+        FROM users u
+        LEFT JOIN activities a ON a.student_id = u.id
+        WHERE u.role = 'STUDENT' AND u.is_active = 1
+          AND (? = '' OR u.full_name LIKE ? OR COALESCE(u.student_id, '') LIKE ?)
+        GROUP BY u.id
+        ORDER BY approved_hours DESC, u.full_name ASC
+        LIMIT ? OFFSET ?
+      `),
     },
     recovery: {
       invalidate: db.prepare(`
@@ -357,6 +370,10 @@ export function createQueryStore(db) {
       },
       roleCounts: () => statements.users.roleCounts.all(),
       remove: (id) => statements.users.remove.run(id),
+      studentsWithHours: ({ search = '', limit = 50, offset = 0 } = {}) => {
+        const like = `%${search}%`;
+        return statements.users.studentsWithHours.all(search, like, like, limit, offset);
+      },
     },
     recovery: {
       invalidate: (userId, now) => statements.recovery.invalidate.run(now, userId),

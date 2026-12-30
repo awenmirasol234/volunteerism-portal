@@ -69,6 +69,12 @@ function formatBytes(bytes) {
 function navigate(path) {
   let target = path;
   if (!path.startsWith('#')) target = `#${path}`;
+  if (window.location.hash === target) {
+    renderRoute().catch((error) => {
+      app.innerHTML = `<div class="auth-card-wrap"><div class="auth-card"><h2>Something went wrong</h2><p class="lead">${errorText(error)}</p><a class="button button-primary" href="#/dashboard">Try again</a></div></div>`;
+    });
+    return;
+  }
   window.location.hash = target;
 }
 
@@ -269,7 +275,7 @@ async function renderRecover() {
     'Use the one-time recovery code from registration.',
     `<form class="auth-form" id="recover-form">
       ${field('identifier', 'Student ID or login name')}
-      ${field('recoveryCode', 'Recovery code', 'text')}
+      ${field('recoveryCode', 'Recovery code', 'text', '', 'inputmode="numeric" maxlength="6" pattern="\\d{6}" placeholder="6-digit code" required')}
       ${field('password', 'New password', 'password', '', 'autocomplete="new-password"')}
       <p class="form-error" id="form-message"></p>
       <button class="button button-primary" type="submit">Change password</button>
@@ -804,13 +810,13 @@ async function renderEvaluatorDetail(id) {
 }
 
 function studentTable(students) {
-  if (!students?.length) return '<div class="empty">No registered students.</div>';
+  if (!students?.length) return '<div class="empty">No matching students.</div>';
   const rows = students.map((student) => {
     let account = '<span class="status rejected">Inactive</span>';
     if (student.is_active) account = '<span class="status approved">Active</span>';
-    return `<tr><td><strong>${esc(student.full_name)}</strong></td><td>${esc(student.student_id)}</td><td>${account}</td></tr>`;
+    return `<tr><td><strong>${esc(student.full_name)}</strong></td><td>${esc(student.student_id)}</td><td>${esc(student.activity_count || 0)}</td><td>${esc(hours(student.submitted_hours))}</td><td><strong>${esc(hours(student.approved_hours))}</strong></td><td>${account}</td></tr>`;
   }).join('');
-  return `<div class="table-wrap"><table><thead><tr><th>Student</th><th>Student ID</th><th>Account</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  return `<div class="table-wrap"><table><thead><tr><th>Student</th><th>Student ID</th><th>Activities</th><th>Submitted hours</th><th>Approved hours</th><th>Account</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 function evaluationTable(evaluations, emptyMessage) {
@@ -820,11 +826,28 @@ function evaluationTable(evaluations, emptyMessage) {
 }
 
 async function renderStudents() {
-  const data = await api('/evaluator/students');
   renderShell(`
-    ${pageHeader('Evaluator workspace', 'Registered students', 'Open a student record by choosing one of their submissions.')}
-    <section class="panel">${studentTable(data.students)}</section>
+    ${pageHeader('Evaluator workspace', 'Registered students', 'View rendered hours and search by Student ID or name.')}
+    <section class="panel">
+      <form class="filters" id="student-filters">
+        <div class="field"><label for="search">Search</label><input id="search" name="search" placeholder="Student ID or name"></div>
+        <button class="button button-secondary" type="submit">${icon('search')} Find</button>
+      </form>
+      <div id="student-results"></div>
+    </section>
   `, '/students');
+  const form = document.querySelector('#student-filters');
+  const load = async () => {
+    const search = String(new FormData(form).get('search') || '').trim();
+    const params = search ? `?${new URLSearchParams({ search })}` : '';
+    const data = await api(`/evaluator/students${params}`);
+    document.querySelector('#student-results').innerHTML = studentTable(data.students);
+  };
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    load().catch((error) => { document.querySelector('#student-results').textContent = error.message; });
+  });
+  await load();
 }
 
 async function renderHistory() {
@@ -1063,8 +1086,11 @@ async function renderRoute() {
     if (path === '/recover') return renderRecover();
     return renderLogin();
   }
-  if (current.mustChangePassword && path !== '/change-password') return renderChangePassword();
-  if (path === '/change-password') return renderChangePassword();
+  if (current.mustChangePassword) return renderChangePassword();
+  if (path === '/change-password') {
+    navigate('/profile');
+    return;
+  }
   if (path === '/dashboard' || path === '/') {
     if (current.role === 'STUDENT') return renderStudentDashboard();
     if (current.role === 'EVALUATOR') return renderEvaluatorDashboard();

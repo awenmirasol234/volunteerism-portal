@@ -20,10 +20,8 @@ export function createEvaluatorRouter(store) {
 
   router.get('/evaluator/students', ...reviewers, handle(async (request, response) => {
     response.json({
-      students: store.users.list({
+      students: store.users.studentsWithHours({
         search: cleanText(request.query.search, 'Search', { max: 120 }),
-        role: ROLES.STUDENT,
-        active: 'active',
       }),
     });
   }));

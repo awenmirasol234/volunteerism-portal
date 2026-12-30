@@ -7,11 +7,12 @@ import path from 'node:path';
 import express from 'express';
 import { openDatabase } from '../backend/db/connection.js';
 import { applyMigrations, migrationState } from '../backend/migrate.js';
-import { hashPassword, verifyPassword } from '../backend/auth.js';
+import { generateRecoveryCode, hashPassword, verifyPassword } from '../backend/auth.js';
 import { processPhotoJob, startPhotoWorker } from '../backend/photo-worker.js';
 import { createActivitiesRouter } from '../backend/routes/activities.js';
 import { createAdminRouter } from '../backend/routes/admin.js';
 import { createAuthRouter } from '../backend/routes/auth.js';
+import { createEvaluatorRouter } from '../backend/routes/evaluator.js';
 import { removeFile, TEMP_DIRECTORY } from '../backend/uploads.js';
 import { cleanActivityFields } from '../backend/validation.js';
 
@@ -320,6 +321,60 @@ test('admin can delete a single user while protecting self', async () => {
     assert.equal(studentDel.status, 200);
     assert.equal(store.users.byId(studentId), undefined);
     assert.ok(store.users.byId(adminId));
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    store.db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('generateRecoveryCode returns a 6-digit numeric code', () => {
+  for (let i = 0; i < 20; i += 1) {
+    assert.match(generateRecoveryCode(), /^\d{6}$/);
+  }
+});
+
+test('GET /api/evaluator/students returns rendered hours and searches by ID or name', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'volunteerism-eval-'));
+  const dbPath = path.join(directory, 'test.sqlite');
+  let store = openDatabase(dbPath);
+  applyMigrations(store);
+  store.db.close();
+  store = openDatabase(dbPath);
+  const ts = '2026-12-30T00:00:00.000Z';
+  const evalId = Number(store.users.createStaff('Eval One', 'eval1', hashPassword('pw123456'), 'EVALUATOR', ts).lastInsertRowid);
+  const s1 = Number(store.users.createStudent('2026-1001', 'Alice Santos', hashPassword('pw123456'), ts).lastInsertRowid);
+  const s2 = Number(store.users.createStudent('2026-2002', 'Bob Reyes', hashPassword('pw123456'), ts).lastInsertRowid);
+  const a1 = Number(store.activities.create(s1, { activityDate: '2026-12-30', eventName: 'Clean-up', volunteerHours: 4.5, notes: '' }, ts).lastInsertRowid);
+  const a2 = Number(store.activities.create(s1, { activityDate: '2026-12-30', eventName: 'Tutoring', volunteerHours: 2, notes: '' }, ts).lastInsertRowid);
+  store.evaluations.updateActivityStatus(a1, 'APPROVED', ts);
+  store.evaluations.updateActivityStatus(a2, 'PENDING', ts);
+
+  const app = express();
+  app.use('/api', (_req, _res, next) => {
+    store.sessions.byToken = () => ({ session_id: 1, id: evalId, role: 'EVALUATOR', is_active: 1 });
+    next();
+  }, createEvaluatorRouter(store));
+  const server = createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/api/evaluator/students`;
+  const headers = { cookie: 'session=test' };
+  try {
+    const all = await (await fetch(base, { headers })).json();
+    assert.equal(all.students.length, 2);
+    assert.equal(all.students[0].full_name, 'Alice Santos');
+    assert.equal(all.students[0].approved_hours, 4.5);
+    assert.equal(all.students[0].submitted_hours, 6.5);
+    assert.equal(all.students[0].activity_count, 2);
+    assert.equal(all.students[1].approved_hours, 0);
+
+    const byId = await (await fetch(`${base}?search=2002`, { headers })).json();
+    assert.equal(byId.students.length, 1);
+    assert.equal(byId.students[0].student_id, '2026-2002');
+
+    const byName = await (await fetch(`${base}?search=Alice`, { headers })).json();
+    assert.equal(byName.students.length, 1);
+    assert.equal(byName.students[0].id, s1);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     store.db.close();

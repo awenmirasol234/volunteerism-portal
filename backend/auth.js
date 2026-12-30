@@ -1,6 +1,7 @@
 import {
   createHash,
   randomBytes,
+  randomInt,
   scryptSync,
   timingSafeEqual,
 } from 'node:crypto';
@@ -33,7 +34,7 @@ export function hashToken(value) {
 }
 
 export function generateRecoveryCode() {
-  return randomBytes(5).toString('hex').toUpperCase();
+  return String(randomInt(0, 1_000_000)).padStart(6, '0');
 }
 
 export function createSession(store, userId) {

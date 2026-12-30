@@ -74,7 +74,7 @@ export function createAuthRouter(store) {
     const password = cleanPassword(request.body.password);
     const user = store.users.byLogin(identifier);
     const recovery = user && store.recovery.active(user.id, now());
-    if (!user || !recovery || hashToken(code.toUpperCase()) !== recovery.code_hash) {
+    if (!/^\d{6}$/.test(code) || !user || !recovery || hashToken(code) !== recovery.code_hash) {
       response.status(400).json({ error: 'The recovery details are invalid or expired' });
       return;
     }
