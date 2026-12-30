@@ -172,7 +172,7 @@ function shell(content, active = '/dashboard') {
             <span class="mark">${icon('clipboard')}</span>
             <span>Volunteerism Portal</span>
           </div>
-          <button class="sidebar-close mobile-only" id="close-menu-button" type="button" aria-label="Close navigation">${icon('x')}</button>
+          <button class="sidebar-close mobile-only" id="close-menu-button" type="button" aria-label="Close navigation">${icon('close')}</button>
         </div>
         <div>
           <div class="nav-label">${esc(user.role.toLowerCase())} workspace</div>
@@ -702,7 +702,7 @@ function attachPhotoLightbox(photos) {
   dialog.innerHTML = `
     <div class="photo-lightbox-head">
       <div class="photo-lightbox-meta"><strong id="lightbox-name"></strong><small id="lightbox-meta"></small></div>
-      <button type="button" class="button button-quiet button-small" id="lightbox-close" aria-label="Close photo viewer">${icon('x')}</button>
+      <button type="button" class="button button-quiet button-small" id="lightbox-close" aria-label="Close photo viewer">${icon('close')}</button>
     </div>
     <div class="photo-lightbox-stage"><img id="lightbox-img" alt=""></div>
     <div class="photo-lightbox-foot">
@@ -1182,7 +1182,7 @@ function showUpdateBanner() {
     <p>A new update is available. Refresh to load the latest version.</p>
     <div class="update-banner-actions">
       <button type="button" class="button button-primary button-small" id="refresh-app-button">Refresh</button>
-      <button type="button" class="button button-quiet button-small" id="dismiss-update-button" aria-label="Dismiss update notice">${icon('x')}</button>
+      <button type="button" class="button button-quiet button-small" id="dismiss-update-button" aria-label="Dismiss update notice">${icon('close')}</button>
     </div>
   `;
   document.body.appendChild(banner);

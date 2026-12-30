@@ -24,6 +24,7 @@ const icons = {
   filter,
   check,
   close,
+  x: close,
   menu,
   logout,
   calendar,
