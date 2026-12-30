@@ -23,6 +23,17 @@ administrator account.
 
 `npm run dev` starts the Express API on port 3000 and Vite on port 5173.
 
+## Run with Docker
+
+```bash
+docker compose up -d
+docker compose exec -it backend node backend/create-admin.js
+```
+
+Open `http://localhost:8200`. To pull prebuilt GHCR images and update running
+containers, run `python deploy.py`. SQLite data and compressed photos persist in
+the `volunteerism-portal-data` and `volunteerism-portal-photos` Docker volumes.
+
 ## Useful commands
 
 ```bash
