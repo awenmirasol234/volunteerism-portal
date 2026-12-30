@@ -46,7 +46,6 @@ export function cleanActivityFields(body) {
     activityDate,
     eventName,
     volunteerHours: Math.round(volunteerHours * 100) / 100,
-    description: cleanText(body.description, 'Description', { max: 2000 }),
     notes: cleanText(body.notes, 'Notes', { max: 2000 }),
   };
 }

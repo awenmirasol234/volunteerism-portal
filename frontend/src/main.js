@@ -438,7 +438,6 @@ function activityFormMarkup(activity) {
         ${field('activityDate', 'Date of activity', 'date', activity?.activity_date || '')}
         ${field('eventName', 'Event name', 'text', activity?.event_name || '', 'placeholder="Community clean-up drive"')}
         ${field('volunteerHours', 'Volunteer hours', 'number', activity?.volunteer_hours || '', 'min="0.1" step="0.1"')}
-        <div class="field full"><label for="description">Description</label><textarea id="description" name="description" placeholder="What happened?">${esc(activity?.description || '')}</textarea></div>
         <div class="field full"><label for="notes">Notes for the evaluator</label><textarea id="notes" name="notes" placeholder="Anything that helps verify this record?">${esc(activity?.notes || '')}</textarea></div>
         <div class="field full photo-input">
           <label for="photos">Supporting photos ${photoLabel}</label>
@@ -500,10 +499,6 @@ function detailsMarkup(activity, canEdit = false, review = false) {
   if (review) workspace = 'Evaluator workspace';
   let editAction = '';
   if (canEdit) editAction = `<a class="button button-secondary" href="#/activities/${activity.id}/edit">Edit activity</a>`;
-  let descriptionMarkup = '';
-  if (activity.description) {
-    descriptionMarkup = `<h3 class="section-label">Description</h3><p class="body-copy">${esc(activity.description)}</p>`;
-  }
   let notesMarkup = '';
   if (activity.notes) {
     notesMarkup = `<h3 class="section-label">Notes</h3><p class="body-copy">${esc(activity.notes)}</p>`;
@@ -532,7 +527,6 @@ function detailsMarkup(activity, canEdit = false, review = false) {
             <div><dt>Activity date</dt><dd>${esc(formatDate(activity.activity_date))}</dd></div>
             <div><dt>Volunteer hours</dt><dd>${esc(hours(activity.volunteer_hours))}</dd></div>
           </dl>
-          ${descriptionMarkup}
           ${notesMarkup}
         </section>
         <section class="panel">

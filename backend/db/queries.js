@@ -131,7 +131,7 @@ export function createQueryStore(db) {
     activities: {
       byId: db.prepare(`
         SELECT a.id, a.student_id, a.activity_date, a.event_name,
-          a.volunteer_hours, a.description, a.notes, a.status,
+          a.volunteer_hours, a.notes, a.status,
           a.submitted_at, a.updated_at, u.full_name AS student_name,
           u.student_id AS student_number,
           (SELECT COUNT(*) FROM photos p WHERE p.activity_id = a.id) AS photo_count
@@ -140,7 +140,7 @@ export function createQueryStore(db) {
       `),
       listByStudent: db.prepare(`
         SELECT a.id, a.activity_date, a.event_name, a.volunteer_hours,
-          a.description, a.notes, a.status, a.submitted_at, a.updated_at,
+          a.notes, a.status, a.submitted_at, a.updated_at,
           (SELECT COUNT(*) FROM photos p WHERE p.activity_id = a.id) AS photo_count
         FROM activities a
         WHERE a.student_id = ?
@@ -148,14 +148,14 @@ export function createQueryStore(db) {
       `),
       create: db.prepare(`
         INSERT INTO activities
-          (student_id, activity_date, event_name, volunteer_hours, description,
-           notes, status, submitted_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)
+          (student_id, activity_date, event_name, volunteer_hours, notes,
+           status, submitted_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, 'PENDING', ?, ?)
       `),
       update: db.prepare(`
         UPDATE activities
         SET activity_date = ?, event_name = ?, volunteer_hours = ?,
-          description = ?, notes = ?, status = 'PENDING', updated_at = ?
+          notes = ?, status = 'PENDING', updated_at = ?
         WHERE id = ? AND status IN ('PENDING', 'REVISION_REQUESTED')
       `),
       remove: db.prepare(`
@@ -164,7 +164,7 @@ export function createQueryStore(db) {
       `),
       forEvaluator: db.prepare(`
         SELECT a.id, a.activity_date, a.event_name, a.volunteer_hours,
-          a.description, a.notes, a.status, a.submitted_at, a.updated_at,
+          a.notes, a.status, a.submitted_at, a.updated_at,
           u.full_name AS student_name, u.student_id AS student_number,
           (SELECT COUNT(*) FROM photos p WHERE p.activity_id = a.id) AS photo_count
         FROM activities a JOIN users u ON u.id = a.student_id
@@ -181,7 +181,7 @@ export function createQueryStore(db) {
       `),
       allForAdmin: db.prepare(`
         SELECT a.id, a.activity_date, a.event_name, a.volunteer_hours,
-          a.description, a.notes, a.status, a.submitted_at, a.updated_at,
+          a.notes, a.status, a.submitted_at, a.updated_at,
           u.full_name AS student_name, u.student_id AS student_number,
           (SELECT COUNT(*) FROM photos p WHERE p.activity_id = a.id) AS photo_count
         FROM activities a JOIN users u ON u.id = a.student_id
@@ -338,11 +338,11 @@ export function createQueryStore(db) {
       listByStudent: (studentId) => statements.activities.listByStudent.all(studentId),
       create: (studentId, fields, now) => statements.activities.create.run(
         studentId, fields.activityDate, fields.eventName, fields.volunteerHours,
-        fields.description, fields.notes, now, now,
+        fields.notes, now, now,
       ),
       update: (id, fields, now) => statements.activities.update.run(
         fields.activityDate, fields.eventName, fields.volunteerHours,
-        fields.description, fields.notes, now, id,
+        fields.notes, now, id,
       ),
       remove: (id) => statements.activities.remove.run(id),
       forEvaluator({ search = '', date = '', status = '', limit = 50, offset = 0 } = {}) {

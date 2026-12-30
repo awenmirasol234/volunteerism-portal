@@ -18,10 +18,13 @@ test('migrations apply once and report current state', async () => {
     assert.equal(migrationState(store)[0].applied, false);
     applyMigrations(store);
     const state = migrationState(store);
+    assert.equal(state.length, 2);
     assert.equal(state[0].applied, true);
     assert.equal(state[0].modified, false);
+    assert.equal(state[1].applied, true);
+    assert.equal(state[1].modified, false);
     applyMigrations(store);
-    assert.equal(store.appliedMigrations().length, 1);
+    assert.equal(store.appliedMigrations().length, 2);
   } finally {
     store.db.close();
     await rm(directory, { recursive: true, force: true });
