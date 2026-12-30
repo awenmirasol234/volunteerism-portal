@@ -102,7 +102,7 @@ function pageSubtitle(subtitle) {
 
 function attentionNotice(stats) {
   if (!stats.revisions) return '';
-  return '<div class="notice"><strong>Some records need changes.</strong><p>Open the activity marked “Changes requested” to review evaluator remarks.</p></div>';
+  return '<div class="notice"><strong>Some activities need changes.</strong><p>Open the activity marked “Changes requested” to see what to update.</p></div>';
 }
 
 function authLayout(title, lead, content) {
@@ -411,7 +411,7 @@ function statCard(label, value, tone = '') {
 
 function activityAction(activity, action) {
   if (!action) return '';
-  return `<a class="button button-quiet button-small" href="#/activities/${activity.id}">Open ${icon('chevron')}</a>`;
+  return `<a class="button button-quiet button-small" href="#/activities/${activity.id}">View ${icon('chevron')}</a>`;
 }
 
 function evaluationRemark(evaluation) {
@@ -453,34 +453,41 @@ async function renderStudentDashboard() {
   const data = await api('/student/dashboard');
   const stats = data.stats || {};
   renderShell(`
-    ${pageHeader('Student workspace', `Good to see you, ${data.user.fullName.split(' ')[0]}.`, 'View your volunteer hours and recent activities.', '<a class="button button-primary" href="#/activities/new">'+icon('plus')+' Add activity</a>')}
-    <div class="stats-grid">
-      ${statCard('Total activities', stats.total_activities || 0, 'accent')}
-      ${statCard('Submitted hours', hours(stats.submitted_hours), 'blue')}
+    ${pageHeader('Student workspace', `Good to see you, ${data.user.fullName.split(' ')[0]}.`, 'Track your volunteer hours and check if your activities are approved.', '<a class="button button-primary" href="#/activities/new">'+icon('plus')+' Add activity</a>')}
+    <div class="stats-grid stats-grid-3">
       ${statCard('Approved hours', hours(stats.approved_hours), 'green')}
-      ${statCard('Needs your attention', (stats.revisions || 0) + (stats.rejected || 0), 'red')}
+      ${statCard('Waiting for review', stats.pending || 0, 'accent')}
+      ${statCard('Needs changes', stats.revisions || 0, 'red')}
     </div>
     ${attentionNotice(stats)}
     <section class="panel">
-      <div class="panel-heading"><div><h2>Recent activities</h2><p>Your latest volunteerism records.</p></div><a class="link-button" href="#/activities">View all</a></div>
+      <div class="panel-heading"><div><h2>Recent activities</h2><p>Your latest submitted activities.</p></div><a class="link-button" href="#/activities">View all</a></div>
       ${activityRows(data.activities?.slice(0, 5))}
     </section>
   `, '/dashboard');
   pollWhileProcessing(data.activities?.slice(0, 5), '/dashboard', renderStudentDashboard);
 }
 
-async function renderStudentActivities() {
+async function renderStudentActivities(selectMode = false) {
   const data = await api('/activities');
   const activities = data.activities || [];
   const canBulkDelete = activities.some((activity) => DELETABLE_ACTIVITY_STATUSES.includes(activity.status));
+  const toggleAction = canBulkDelete
+    ? `<button class="button button-quiet button-small" id="toggle-select-mode" type="button">${selectMode ? 'Done' : 'Select to delete'}</button>`
+    : '';
   renderShell(`
     ${pageHeader('Student workspace', 'My activities', 'View, edit, or delete your submitted activities.', '<a class="button button-primary" href="#/activities/new">'+icon('plus')+' Add activity</a>')}
     <section class="panel">
-      ${activities.length ? `<div class="bulk-toolbar"><label class="select-all"><input id="select-all-activities" type="checkbox" ${canBulkDelete ? '' : 'disabled'}> Select all</label><button class="button button-danger button-small" id="delete-selected-activities" disabled>Delete selected</button></div>` : ''}
-      ${activityRows(activities, true, true)}
+      ${activities.length ? `<div class="panel-heading"><div><h2>All activities</h2><p>${esc(plural(activities.length, 'activity', 'activities'))}</p></div>${toggleAction}</div>` : ''}
+      ${selectMode && canBulkDelete ? '<div class="bulk-toolbar"><label class="select-all"><input id="select-all-activities" type="checkbox"> Select all</label><button class="button button-danger button-small" id="delete-selected-activities" disabled>Delete selected</button></div>' : ''}
+      ${activityRows(activities, true, selectMode)}
     </section>
   `, '/activities');
-  pollWhileProcessing(activities, '/activities', renderStudentActivities);
+  pollWhileProcessing(activities, '/activities', () => renderStudentActivities(selectMode));
+  document.querySelector('#toggle-select-mode')?.addEventListener('click', () => {
+    renderStudentActivities(!selectMode);
+  });
+  if (!selectMode) return;
   const checkboxes = [...document.querySelectorAll('.activity-checkbox:not(:disabled)')];
   const selectAll = document.querySelector('#select-all-activities');
   const deleteButton = document.querySelector('#delete-selected-activities');
@@ -533,7 +540,7 @@ function activityFormMarkup(activity) {
       <section class="form-section">
         <div class="form-section-head">
           <h2>Activity details</h2>
-          <p>Provide the event name, date, and hours rendered.</p>
+          <p>Enter the event name, date, and volunteer hours.</p>
         </div>
         <div class="form-grid">
           <div class="field full"><label for="eventName">Event name</label><input id="eventName" name="eventName" type="text" value="${esc(activity?.event_name || '')}" placeholder="Community clean-up drive" required></div>
@@ -551,7 +558,7 @@ function activityFormMarkup(activity) {
             ${icon('image')}
             <div>
               <label for="photos">Upload photos ${photoLabel}</label>
-              <p class="help">JPEG, PNG, or WebP · Up to 10 photos per activity, compressed automatically.</p>
+              <p class="help">Up to 10 photos (JPG, PNG, or WebP).</p>
             </div>
           </div>
           <input id="photos" name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple ${photoRequired}>
@@ -679,7 +686,7 @@ function detailsMarkup(activity, canEdit = false, review = false, asideExtra = '
         </section>
         ${photoStatusNotice(activity)}
         <section class="panel">
-          <div class="panel-heading"><div><h2>Supporting photos</h2><p>${esc(plural(activity.photos?.length || 0, 'compressed image'))}</p></div></div>
+          <div class="panel-heading"><div><h2>Supporting photos</h2><p>${esc(plural(activity.photos?.length || 0, 'photo'))}</p></div></div>
           ${photosMarkup}
         </section>
       </div>
