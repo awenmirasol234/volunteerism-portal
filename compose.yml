@@ -1,16 +1,18 @@
 services:
   backend:
-    container_name: volunteerism-backend
+    image: ghcr.io/awenmirasol234/volunteerism-portal-backend:${IMAGE_TAG:-latest}
+    container_name: volunteerism-portal-backend
     build:
       context: .
       dockerfile: backend/Dockerfile
     volumes:
-      - volunteerism_data:/app/backend/data
-      - volunteerism_photos:/app/backend/storage/photos
+      - volunteerism-portal-data:/app/backend/data
+      - volunteerism-portal-photos:/app/backend/storage/photos
     restart: unless-stopped
 
   frontend:
-    container_name: volunteerism-frontend
+    image: ghcr.io/awenmirasol234/volunteerism-portal-frontend:${IMAGE_TAG:-latest}
+    container_name: volunteerism-portal-frontend
     build:
       context: .
       dockerfile: frontend/Dockerfile
@@ -21,5 +23,5 @@ services:
     restart: unless-stopped
 
 volumes:
-  volunteerism_data:
-  volunteerism_photos:
+  volunteerism-portal-data:
+  volunteerism-portal-photos:
