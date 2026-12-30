@@ -22,4 +22,4 @@ jobs:
           curl --fail-with-body \
             --request POST \
             --header "X-Webhook-Secret: $WEBHOOK_SECRET" \
-            "$WEBHOOK_URL/volumteerism-photos"
+            "$WEBHOOK_URL/volunteerism-portal"
