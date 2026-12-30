@@ -1,0 +1,11 @@
+node_modules/
+frontend/dist/
+backend/data/
+backend/storage/temp/*
+backend/storage/photos/*
+!backend/storage/temp/.gitkeep
+!backend/storage/photos/.gitkeep
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.env

@@ -65,6 +65,8 @@ backend/
     connection.js
     queries.js
   migrate.js
+  migrations/
+    001_initial_schema.sql
   auth.js
   permissions.js
   validation.js
@@ -85,13 +87,13 @@ the need for CORS configuration.
 ## 4. Custom Database Migrations
 
 Use a small custom migration runner instead of an ORM or migration package.
-The runner will use Node's built-in `node:sqlite` module. All backend SQL,
-including migration SQL, is centralized in `backend/db/queries.js`.
+The runner will use Node's built-in `node:sqlite`, `node:fs`, and `node:path`
+modules. Runtime SQL is centralized in `backend/db/queries.js`; versioned
+schema SQL is stored as migration files.
 
 ### Central SQL module
 
-`backend/db/queries.js` is the only backend file allowed to contain SQL
-strings. It will contain:
+`backend/db/queries.js` contains all runtime SQL:
 
 - Prepared application statements grouped by domain:
   - users
@@ -102,10 +104,9 @@ strings. It will contain:
   - evaluations
   - dashboards
   - audit logs
-- Versioned migration definitions.
 
-Application routes, services, authentication, and migration code must not
-contain inline SQL.
+Application routes, services, and authentication must not contain inline SQL.
+Migration SQL belongs only in `backend/migrations/*.sql`.
 
 Export a query factory that accepts the SQLite connection and returns prepared
 statements. Use named query functions or grouped statement objects so callers
@@ -114,23 +115,19 @@ do not need to know SQL details.
 Use parameterized placeholders for values. Dynamic sorting and filtering must
 use explicit allowlists rather than string concatenation.
 
-### Migration definitions
+### Migration files
 
-Define forward-only migrations in the same centralized module:
+Store forward-only migrations in the migrations directory:
 
-```js
-export const migrations = [
-  {
-    version: 1,
-    name: 'initial',
-    sql: `CREATE TABLE ...`,
-  },
-];
+```text
+backend/migrations/
+  001_initial_schema.sql
+  002_add_example_field.sql
 ```
 
-Migration versions must be unique and increasing. Migration SQL must not
-manage its own transactions; the runner wraps each migration in a SQLite
-transaction.
+Filenames must use an increasing numeric prefix followed by an underscore and
+a descriptive name. Migration files contain SQL only and must not manage their
+own transactions; the runner wraps each migration in a SQLite transaction.
 
 ### Migration tracking
 
@@ -143,9 +140,9 @@ Create an internal `_migrations` table containing:
 
 The migration runner will:
 
-1. Load migration definitions from `backend/db/queries.js`.
-2. Validate unique, increasing versions.
-3. Compare each applied migration's checksum with its current SQL.
+1. Discover migration files from `backend/migrations/`.
+2. Validate filenames and unique, increasing versions.
+3. Compare each applied migration's checksum with its current file contents.
 4. Stop with an error if an applied migration was modified.
 5. Run each pending migration in its own transaction.
 6. Record successful migrations in `_migrations`.
@@ -158,7 +155,8 @@ is not recorded as applied.
 Add these npm scripts:
 
 - `npm run db:migrate` — apply all pending migrations.
-- `npm run db:status` — show applied and pending migrations.
+
+Use `node backend/migrate.js --status` to show applied and pending migrations.
 
 The server must not silently alter the schema. Startup should check for pending
 migrations and display a clear error instructing the operator to run
@@ -180,9 +178,10 @@ Test that the runner:
 - Reports applied and pending migrations correctly.
 - Confirms application queries are created as prepared statements from the
   central query module.
+- Detects malformed migration filenames.
 
-All future schema changes must add a new migration definition to
-`backend/db/queries.js`; applied migration definitions must not be edited.
+All future schema changes must add a new SQL file to `backend/migrations/`;
+applied migration files must not be edited.
 
 ## 5. Data Model
 
