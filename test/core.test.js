@@ -1,16 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { openDatabase } from '../backend/db/connection.js';
 import { applyMigrations, migrationState } from '../backend/migrate.js';
 import { hashPassword, verifyPassword } from '../backend/auth.js';
-import { processPhotoJob } from '../backend/photo-worker.js';
+import { processPhotoJob, startPhotoWorker } from '../backend/photo-worker.js';
 import { createActivitiesRouter } from '../backend/routes/activities.js';
-import { removeFile } from '../backend/uploads.js';
+import { removeFile, TEMP_DIRECTORY } from '../backend/uploads.js';
 import { cleanActivityFields } from '../backend/validation.js';
 
 test('migrations apply once and report current state', async () => {
@@ -145,5 +145,26 @@ test('background photo jobs attach photos and mark activities ready', async () =
   } finally {
     await Promise.all(photoPath.map(removeFile));
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('startPhotoWorker cleans up orphaned temp files while keeping pending job files', async () => {
+  const orphanPath = path.join(TEMP_DIRECTORY, `test-orphan-${Date.now()}.jpg`);
+  const keptPath = path.join(TEMP_DIRECTORY, `test-kept-${Date.now()}.jpg`);
+  await writeFile(orphanPath, 'orphan');
+  await writeFile(keptPath, 'kept');
+  const store = {
+    photoJobs: {
+      pending: () => [{ id: 999, files_json: JSON.stringify([{ path: keptPath }]) }],
+      byId: () => null,
+    },
+  };
+  try {
+    await startPhotoWorker(store);
+    await assert.rejects(() => access(orphanPath), { code: 'ENOENT' });
+    await access(keptPath);
+  } finally {
+    await removeFile(orphanPath);
+    await removeFile(keptPath);
   }
 });

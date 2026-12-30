@@ -1,6 +1,8 @@
+import { readdir } from 'node:fs/promises';
+import path from 'node:path';
 import { now } from './auth.js';
 import { compressFiles, removeCompressed, audit } from './routes/helpers.js';
-import { PHOTO_DIRECTORY, removeFile } from './uploads.js';
+import { PHOTO_DIRECTORY, TEMP_DIRECTORY, removeFile } from './uploads.js';
 
 const queued = new Set();
 const pending = [];
@@ -38,8 +40,30 @@ export function queuePhotoJob(store, jobId) {
   setImmediate(runNext);
 }
 
+async function cleanupOrphanedTempFiles(jobs) {
+  const referenced = new Set();
+  for (const job of jobs) {
+    try {
+      for (const file of JSON.parse(job.files_json)) {
+        if (file?.path) referenced.add(path.resolve(file.path));
+      }
+    } catch {
+      // Malformed job entries are handled when the worker processes them.
+    }
+  }
+  const entries = await readdir(TEMP_DIRECTORY, { withFileTypes: true });
+  await Promise.all(entries
+    .filter((entry) => entry.isFile() && entry.name !== '.gitkeep')
+    .map((entry) => path.resolve(TEMP_DIRECTORY, entry.name))
+    .filter((filePath) => !referenced.has(filePath))
+    .map((filePath) => removeFile(filePath)));
+}
+
 export function startPhotoWorker(store) {
-  for (const job of store.photoJobs.pending()) queuePhotoJob(store, job.id);
+  const pendingJobs = store.photoJobs.pending();
+  for (const job of pendingJobs) queuePhotoJob(store, job.id);
+  return cleanupOrphanedTempFiles(pendingJobs)
+    .catch((error) => console.error(`Unable to clean up temp files: ${error.message}`));
 }
 
 export async function processPhotoJob(store, jobId) {

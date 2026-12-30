@@ -372,6 +372,13 @@ function activityRows(activities, action = true, selectable = false) {
     </article>`).join('')}</div>`;
 }
 
+function pollWhileProcessing(items, targetRoute, render) {
+  if (!items?.some((item) => item?.photo_status === 'PROCESSING')) return;
+  setTimeout(() => {
+    if (route() === targetRoute) render().catch(() => {});
+  }, 1500);
+}
+
 async function renderStudentDashboard() {
   const data = await api('/student/dashboard');
   const stats = data.stats || {};
@@ -389,6 +396,7 @@ async function renderStudentDashboard() {
       ${activityRows(data.activities?.slice(0, 5))}
     </section>
   `, '/dashboard');
+  pollWhileProcessing(data.activities?.slice(0, 5), '/dashboard', renderStudentDashboard);
 }
 
 async function renderStudentActivities() {
@@ -402,6 +410,7 @@ async function renderStudentActivities() {
       ${activityRows(activities, true, true)}
     </section>
   `, '/activities');
+  pollWhileProcessing(activities, '/activities', renderStudentActivities);
   const checkboxes = [...document.querySelectorAll('.activity-checkbox:not(:disabled)')];
   const selectAll = document.querySelector('#select-all-activities');
   const deleteButton = document.querySelector('#delete-selected-activities');
@@ -591,11 +600,7 @@ async function renderActivityDetail(id) {
       window.alert(error.message);
     }
   });
-  if (activity.photo_status === 'PROCESSING') {
-    setTimeout(() => {
-      if (route() === `/activities/${id}`) renderActivityDetail(id).catch(() => {});
-    }, 1500);
-  }
+  pollWhileProcessing([activity], `/activities/${id}`, () => renderActivityDetail(id));
 }
 
 function submissionTable(items, reviewPath = '/submissions') {
