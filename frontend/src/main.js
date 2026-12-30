@@ -1,5 +1,5 @@
 import './styles/main.css';
-import { api } from './api.js';
+import { api, upload } from './api.js';
 import { currentUser, loadUser, logout, setUser } from './auth.js';
 import { icon } from './components/icon.js';
 
@@ -461,21 +461,25 @@ async function renderActivityForm(id = null) {
   const preview = document.querySelector('#photo-preview');
   const message = document.querySelector('#form-message');
   if (activity?.photos?.length) {
-    preview.innerHTML = `<p class="help full">Current photos</p>${activity.photos.map((photo) => `<figure class="photo-thumb"><img src="${photo.url}" alt="${esc(photo.originalName)}"><figcaption>${esc(photo.originalName)}</figcaption></figure>`).join('')}`;
+    preview.innerHTML = `<p class="help full">Current photos</p>${activity.photos.map((photo) => `<figure class="photo-thumb"><img loading="lazy" decoding="async" src="${photo.url}" alt="${esc(photo.originalName)}"><figcaption>${esc(photo.originalName)}</figcaption></figure>`).join('')}`;
   }
   input.addEventListener('change', () => {
     const files = [...input.files];
-    preview.innerHTML = files.map((file, index) => `<figure class="photo-thumb"><img data-preview="${index}" alt="${esc(file.name)}"><figcaption>${esc(file.name)}</figcaption></figure>`).join('');
-    files.forEach((file, index) => {
-      const img = preview.querySelector(`[data-preview="${index}"]`);
-      img.src = URL.createObjectURL(file);
-    });
+    preview.innerHTML = files.length
+      ? `<p class="help full">${files.length} photo${files.length === 1 ? '' : 's'} selected</p><ul class="photo-file-list">${files.map((file) => `<li>${esc(file.name)}</li>`).join('')}</ul>`
+      : '';
   });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     message.textContent = '';
     const formData = new FormData(form);
     if (id && input.files.length) formData.append('replacePhotos', 'true');
+    const hasPhotos = input.files.length > 0;
+    const submitButton = form.querySelector('button[type="submit"]');
+    submitButton.disabled = true;
+    submitButton.textContent = hasPhotos ? 'Uploading…' : 'Saving…';
+    message.className = 'form-error upload-status';
+    message.textContent = hasPhotos ? 'Uploading photos…' : 'Saving…';
     try {
       let endpoint = '/activities';
       let method = 'POST';
@@ -483,12 +487,23 @@ async function renderActivityForm(id = null) {
         endpoint = `/activities/${id}`;
         method = 'PATCH';
       }
-      const result = await api(endpoint, {
+      const result = await upload(endpoint, formData, {
         method,
-        body: formData,
+        onProgress: (percent) => {
+          if (percent >= 100) {
+            submitButton.textContent = 'Processing photos…';
+            message.textContent = 'Processing photos…';
+            return;
+          }
+          submitButton.textContent = `Uploading… ${percent}%`;
+          message.textContent = `Uploading photos… ${percent}%`;
+        },
       });
       navigate(`/activities/${result.activity.id}`);
     } catch (error) {
+      submitButton.disabled = false;
+      submitButton.textContent = submitLabel;
+      message.className = 'form-error';
       message.textContent = errorText(error).replaceAll('&quot;', '"');
     }
   });

@@ -18,4 +18,34 @@ export async function api(path, options = {}) {
   return body;
 }
 
+export function upload(path, body, { method = 'POST', onProgress } = {}) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open(method, `/api${path}`);
+    request.withCredentials = true;
+    request.upload.addEventListener('progress', (event) => {
+      if (event.lengthComputable) onProgress?.(Math.round((event.loaded / event.total) * 100));
+    });
+    request.addEventListener('load', () => {
+      const contentType = request.getResponseHeader('content-type') || '';
+      let responseBody = request.responseText;
+      if (contentType.includes('application/json')) {
+        try {
+          responseBody = JSON.parse(request.responseText);
+        } catch {
+          responseBody = {};
+        }
+      }
+      if (request.status < 200 || request.status >= 300) {
+        reject(new Error(responseBody?.error || 'The upload could not be completed'));
+        return;
+      }
+      resolve(responseBody);
+    });
+    request.addEventListener('error', () => reject(new Error('The upload could not be completed')));
+    request.addEventListener('abort', () => reject(new Error('The upload was cancelled')));
+    request.send(body);
+  });
+}
+
 export const json = (value) => JSON.stringify(value);
