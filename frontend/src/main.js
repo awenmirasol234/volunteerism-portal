@@ -15,6 +15,9 @@ const EDITABLE_ACTIVITY_STATUSES = ['PENDING', 'REVISION_REQUESTED'];
 const MAX_PHOTOS = 10;
 let pendingCount = 0;
 let notificationStream = null;
+const currentModuleSrc = document.querySelector('script[type="module"]')?.getAttribute('src') || '';
+let lastUpdateCheck = 0;
+let updateBannerShown = false;
 
 const esc = (value) => String(value ?? '')
   .replaceAll('&', '&amp;')
@@ -1169,6 +1172,40 @@ async function renderRoute() {
   navigate('/dashboard');
 }
 
+function showUpdateBanner() {
+  if (updateBannerShown) return;
+  updateBannerShown = true;
+  const banner = document.createElement('div');
+  banner.className = 'update-banner';
+  banner.setAttribute('role', 'status');
+  banner.innerHTML = `
+    <p>A new update is available. Refresh to load the latest version.</p>
+    <div class="update-banner-actions">
+      <button type="button" class="button button-primary button-small" id="refresh-app-button">Refresh</button>
+      <button type="button" class="button button-quiet button-small" id="dismiss-update-button" aria-label="Dismiss update notice">${icon('x')}</button>
+    </div>
+  `;
+  document.body.appendChild(banner);
+  banner.querySelector('#refresh-app-button').addEventListener('click', () => window.location.reload());
+  banner.querySelector('#dismiss-update-button').addEventListener('click', () => banner.remove());
+}
+
+async function checkForAppUpdate() {
+  if (!import.meta.env.PROD || !currentModuleSrc || updateBannerShown) return;
+  const nowMs = Date.now();
+  if (nowMs - lastUpdateCheck < 60_000) return;
+  lastUpdateCheck = nowMs;
+  try {
+    const response = await fetch(`/index.html?t=${nowMs}`, { cache: 'no-store' });
+    if (!response.ok) return;
+    const html = await response.text();
+    const match = html.match(/<script[^>]*type=["']module["'][^>]*src=["']([^"']+)["']/i);
+    if (match?.[1] && match[1] !== currentModuleSrc) showUpdateBanner();
+  } catch {
+    // Ignore transient network errors during background update checks.
+  }
+}
+
 async function boot() {
   await loadUser();
   const showRouteError = (error) => {
@@ -1179,7 +1216,14 @@ async function boot() {
     }
     app.innerHTML = `<div class="auth-card-wrap"><div class="auth-card"><h2>Something went wrong</h2><p class="lead">${errorText(error)}</p><a class="button button-primary" href="#/dashboard">Try again</a></div></div>`;
   };
-  window.addEventListener('hashchange', () => renderRoute().catch(showRouteError));
+  window.addEventListener('hashchange', () => {
+    checkForAppUpdate();
+    renderRoute().catch(showRouteError);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkForAppUpdate();
+  });
+  if (import.meta.env.PROD) setInterval(checkForAppUpdate, 60_000);
   await renderRoute().catch(showRouteError);
 }
 

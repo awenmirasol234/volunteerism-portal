@@ -140,6 +140,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .menu-button-wrap { position: relative; display: inline-flex; }
 .menu-dot { position: absolute; top: 2px; right: 2px; width: 8px; height: 8px; border-radius: 50%; background: #d14334; }
 .menu-dot.hidden { display: none; }
+.update-banner { position: fixed; right: 1rem; bottom: 1rem; z-index: 30; max-width: min(92vw, 430px); display: flex; align-items: center; gap: .75rem; padding: .85rem 1rem; border-radius: 10px; border-left: 4px solid var(--yellow); color: #fff; background: var(--green-dark); box-shadow: 0 14px 35px rgb(0 0 0 / 24%); }
+.update-banner p { margin: 0; font-size: .9rem; line-height: 1.4; }
+.update-banner-actions { display: flex; align-items: center; gap: .4rem; flex: 0 0 auto; }
+.update-banner .button-primary { background: var(--yellow); color: var(--green-dark); }
+.update-banner .button-quiet { color: #d8e5de; border-color: rgb(255 255 255 / 20%); }
 .sidebar-footer { margin-top: auto; border-top: 1px solid rgb(255 255 255 / 11%); padding-top: 1rem; }
 .user-chip { display: flex; gap: .7rem; align-items: center; padding: .5rem .65rem; margin-bottom: .6rem; }
 .avatar { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 50%; color: var(--green-dark); background: var(--yellow); font-weight: 700; }
