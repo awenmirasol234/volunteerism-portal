@@ -10,7 +10,8 @@ const STATUS_LABELS = {
   REJECTED: 'Rejected',
   REVISION_REQUESTED: 'Changes requested',
 };
-const DELETABLE_ACTIVITY_STATUSES = ['PENDING', 'REVISION_REQUESTED'];
+const DELETABLE_ACTIVITY_STATUSES = ['PENDING', 'REVISION_REQUESTED', 'REJECTED'];
+const EDITABLE_ACTIVITY_STATUSES = ['PENDING', 'REVISION_REQUESTED'];
 const MAX_PHOTOS = 10;
 let pendingCount = 0;
 let notificationStream = null;
@@ -631,7 +632,7 @@ async function renderActivityForm(id = null) {
   });
 }
 
-function detailsMarkup(activity, canEdit = false, review = false, asideExtra = '') {
+function detailsMarkup(activity, canEdit = false, review = false, asideExtra = '', canDelete = canEdit) {
   let workspace = 'Student workspace';
   let backHref = '#/activities';
   if (review) {
@@ -656,8 +657,8 @@ function detailsMarkup(activity, canEdit = false, review = false, asideExtra = '
     evaluationsMarkup = `<div class="timeline">${activity.evaluations.map((evaluation) => `<div class="timeline-item"><strong>${statusBadge(evaluation.status)}</strong><small>${esc(evaluation.evaluator_name)} · ${esc(formatDateTime(evaluation.created_at))}</small>${evaluationRemark(evaluation)}</div>`).join('')}</div>`;
   }
   let deleteMarkup = '';
-  if (canEdit) {
-    deleteMarkup = '<section class="panel"><button class="button button-danger" id="delete-activity">Delete activity</button><p class="help">Only pending or changes-requested records can be deleted.</p></section>';
+  if (canDelete) {
+    deleteMarkup = '<section class="panel"><button class="button button-danger" id="delete-activity">Delete activity</button><p class="help">Approved activities cannot be deleted.</p></section>';
   }
   return `
     ${pageHeader(workspace, activity.event_name, `${activity.student_name || 'Your activity'} · Submitted ${formatDateTime(activity.submitted_at)}`, headerActions)}
@@ -698,7 +699,7 @@ function attachPhotoLightbox(photos) {
   dialog.innerHTML = `
     <div class="photo-lightbox-head">
       <div class="photo-lightbox-meta"><strong id="lightbox-name"></strong><small id="lightbox-meta"></small></div>
-      <button type="button" class="button button-quiet button-small" id="lightbox-close" aria-label="Close photo viewer">${icon('x')} Close</button>
+      <button type="button" class="button button-quiet button-small" id="lightbox-close" aria-label="Close photo viewer">${icon('x')}</button>
     </div>
     <div class="photo-lightbox-stage"><img id="lightbox-img" alt=""></div>
     <div class="photo-lightbox-foot">
@@ -740,7 +741,17 @@ function attachPhotoLightbox(photos) {
 async function renderActivityDetail(id) {
   const activity = (await api(`/activities/${id}`)).activity;
   const user = currentUser();
-  renderShell(detailsMarkup(activity, user.role === 'STUDENT' && DELETABLE_ACTIVITY_STATUSES.includes(activity.status)), '/activities');
+  const isStudent = user.role === 'STUDENT';
+  renderShell(
+    detailsMarkup(
+      activity,
+      isStudent && EDITABLE_ACTIVITY_STATUSES.includes(activity.status),
+      false,
+      '',
+      isStudent && DELETABLE_ACTIVITY_STATUSES.includes(activity.status),
+    ),
+    '/activities',
+  );
   attachPhotoLightbox(activity.photos);
   document.querySelector('#delete-activity')?.addEventListener('click', async () => {
     if (!window.confirm('Delete this activity and its photos?')) return;

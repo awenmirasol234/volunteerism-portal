@@ -179,7 +179,7 @@ export function createQueryStore(db) {
       `),
       remove: db.prepare(`
         DELETE FROM activities
-        WHERE id = ? AND status IN ('PENDING', 'REVISION_REQUESTED')
+        WHERE id = ? AND status != 'APPROVED'
       `),
       forEvaluator: db.prepare(`
         SELECT a.id, a.activity_date, a.event_name, a.volunteer_hours,

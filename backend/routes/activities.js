@@ -4,7 +4,7 @@ import { now, publicUser, requireAuth } from '../auth.js';
 import { PHOTO_LIMITS } from '../constants.js';
 import { notifyPendingCount } from '../notifications.js';
 import { queuePhotoJob, removePhotoJobFiles } from '../photo-worker.js';
-import { canEditActivity } from '../permissions.js';
+import { canDeleteActivity, canEditActivity } from '../permissions.js';
 import {
   cleanActivityFields,
 } from '../validation.js';
@@ -78,7 +78,7 @@ export function createActivitiesRouter(store) {
     }
     const ids = [...new Set(request.body.ids.map(asId))];
     const activities = ids.map((id) => store.activities.byId(id));
-    if (activities.some((activity) => !activity || !canEditActivity(activity, request.user))) {
+    if (activities.some((activity) => !activity || !canDeleteActivity(activity, request.user))) {
       response.status(404).json({ error: 'One or more activities cannot be deleted' });
       return;
     }
@@ -154,7 +154,7 @@ export function createActivitiesRouter(store) {
   router.delete('/activities/:id', ...students, handle(async (request, response) => {
     const id = asId(request.params.id);
     const activity = store.activities.byId(id);
-    if (!activity || !canEditActivity(activity, request.user)) {
+    if (!activity || !canDeleteActivity(activity, request.user)) {
       response.status(404).json({ error: 'Activity cannot be deleted' });
       return;
     }

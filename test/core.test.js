@@ -61,7 +61,7 @@ test('activity validation rejects invalid hours and dates', () => {
 test('bulk activity deletion validates every selected record before deleting', async () => {
   const records = new Map([
     [1, { id: 1, student_id: 7, status: 'PENDING' }],
-    [2, { id: 2, student_id: 7, status: 'REVISION_REQUESTED' }],
+    [2, { id: 2, student_id: 7, status: 'REJECTED' }],
     [3, { id: 3, student_id: 7, status: 'APPROVED' }],
   ]);
   const deleted = [];
