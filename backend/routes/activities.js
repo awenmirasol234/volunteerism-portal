@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { Router } from 'express';
 import { now, publicUser, requireAuth } from '../auth.js';
+import { PHOTO_LIMITS } from '../constants.js';
 import { queuePhotoJob, removePhotoJobFiles } from '../photo-worker.js';
 import { canEditActivity } from '../permissions.js';
 import {
@@ -38,7 +39,7 @@ export function createActivitiesRouter(store) {
     response.json({ activities: store.activities.listByStudent(request.user.id) });
   }));
 
-  router.post('/activities', ...students, uploadPhotos.array('photos', 10), uploadErrorHandler,
+  router.post('/activities', ...students, uploadPhotos.array('photos', PHOTO_LIMITS.maxFiles), uploadErrorHandler,
     handle(async (request, response) => {
       const files = request.files ?? [];
       let jobId;
@@ -105,7 +106,7 @@ export function createActivitiesRouter(store) {
     response.json({ activity: bundle(store, activity.id) });
   }));
 
-  router.patch('/activities/:id', ...students, uploadPhotos.array('photos', 10), uploadErrorHandler,
+  router.patch('/activities/:id', ...students, uploadPhotos.array('photos', PHOTO_LIMITS.maxFiles), uploadErrorHandler,
     handle(async (request, response) => {
       const id = asId(request.params.id);
       const activity = store.activities.byId(id);

@@ -8,12 +8,13 @@ import {
   requireRole,
 } from '../auth.js';
 import { ROLES } from '../constants.js';
+import { removePhotoJobFiles } from '../photo-worker.js';
 import {
   cleanLoginName,
   cleanPassword,
   cleanText,
 } from '../validation.js';
-import { asId, audit, handle } from './helpers.js';
+import { asId, audit, handle, removeStoredPhoto } from './helpers.js';
 
 export function createAdminRouter(store) {
   const router = Router();
@@ -92,6 +93,32 @@ export function createAdminRouter(store) {
       });
       response.json({ temporaryPassword });
     }));
+
+  router.delete('/admin/users/:id', ...adminOnly, handle(async (request, response) => {
+    const id = asId(request.params.id);
+    if (id === request.user.id) {
+      response.status(400).json({ error: 'You cannot delete your own account' });
+      return;
+    }
+    const user = store.users.byId(id);
+    if (!user) {
+      response.status(404).json({ error: 'User not found' });
+      return;
+    }
+    const photos = store.photos.byUser(id);
+    const jobs = store.photoJobs.byUser(id);
+    store.transaction(() => {
+      store.evaluations.removeByEvaluator(id);
+      const result = store.users.remove(id);
+      if (!result.changes) throw new Error('User not found');
+      audit(store, request.user.id, 'USER_DELETED', 'USER', id, user.student_id || user.login_name || '');
+    });
+    await Promise.all([
+      ...photos.map(removeStoredPhoto),
+      ...jobs.map(removePhotoJobFiles),
+    ]);
+    response.json({ ok: true });
+  }));
 
   router.get('/admin/activities', ...adminOnly, handle(async (request, response) => {
     response.json({

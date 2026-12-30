@@ -94,6 +94,7 @@ export function createQueryStore(db) {
       roleCounts: db.prepare(`
         SELECT role, COUNT(*) AS count FROM users GROUP BY role
       `),
+      remove: db.prepare('DELETE FROM users WHERE id = ?'),
     },
     recovery: {
       invalidate: db.prepare(`
@@ -236,6 +237,11 @@ export function createQueryStore(db) {
         VALUES (?, ?, ?, ?, ?, ?)
       `),
       removeForActivity: db.prepare('DELETE FROM photos WHERE activity_id = ?'),
+      byUser: db.prepare(`
+        SELECT p.id, p.activity_id, p.storage_name
+        FROM photos p JOIN activities a ON a.id = p.activity_id
+        WHERE a.student_id = ?
+      `),
     },
     photoJobs: {
       byId: db.prepare(`
@@ -245,6 +251,11 @@ export function createQueryStore(db) {
       byActivity: db.prepare(`
         SELECT id, activity_id, files_json, replace_existing, created_at
         FROM photo_jobs WHERE activity_id = ?
+      `),
+      byUser: db.prepare(`
+        SELECT j.id, j.activity_id, j.files_json
+        FROM photo_jobs j JOIN activities a ON a.id = j.activity_id
+        WHERE a.student_id = ?
       `),
       pending: db.prepare(`
         SELECT id, activity_id, files_json, replace_existing, created_at
@@ -279,6 +290,7 @@ export function createQueryStore(db) {
         JOIN users s ON s.id = a.student_id
         ORDER BY e.created_at DESC LIMIT ? OFFSET ?
       `),
+      removeByEvaluator: db.prepare('DELETE FROM evaluations WHERE evaluator_id = ?'),
     },
     audit: {
       create: db.prepare(`
@@ -344,6 +356,7 @@ export function createQueryStore(db) {
         );
       },
       roleCounts: () => statements.users.roleCounts.all(),
+      remove: (id) => statements.users.remove.run(id),
     },
     recovery: {
       invalidate: (userId, now) => statements.recovery.invalidate.run(now, userId),
@@ -397,10 +410,12 @@ export function createQueryStore(db) {
         photo.fileSize, now,
       ),
       removeForActivity: (activityId) => statements.photos.removeForActivity.run(activityId),
+      byUser: (userId) => statements.photos.byUser.all(userId),
     },
     photoJobs: {
       byId: (id) => statements.photoJobs.byId.get(id),
       byActivity: (activityId) => statements.photoJobs.byActivity.all(activityId),
+      byUser: (userId) => statements.photoJobs.byUser.all(userId),
       pending: () => statements.photoJobs.pending.all(),
       create: (activityId, files, replaceExisting, createdAt) =>
         statements.photoJobs.create.run(
@@ -415,6 +430,7 @@ export function createQueryStore(db) {
       updateActivityStatus: (activityId, status, now) =>
         statements.evaluations.updateActivityStatus.run(status, now, activityId),
       recent: (limit = 50, offset = 0) => statements.evaluations.recent.all(limit, offset),
+      removeByEvaluator: (evaluatorId) => statements.evaluations.removeByEvaluator.run(evaluatorId),
     },
     audit: {
       create: (actorId, action, entityType, entityId, details, now) =>

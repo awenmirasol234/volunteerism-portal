@@ -88,6 +88,14 @@ export function createAuthRouter(store) {
   }));
 
   router.post('/auth/change-password', requireAuth.bind(null, store), handle(async (request, response) => {
+    const user = store.users.byId(request.user.id);
+    if (!user.must_change_password) {
+      const currentPassword = String(request.body.currentPassword ?? '');
+      if (!verifyPassword(currentPassword, user.password_hash)) {
+        response.status(400).json({ error: 'Current password is incorrect' });
+        return;
+      }
+    }
     const password = cleanPassword(request.body.password);
     store.transaction(() => {
       store.users.setPassword(hashPassword(password), false, request.user.id, now());

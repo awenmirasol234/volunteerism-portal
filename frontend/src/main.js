@@ -11,6 +11,7 @@ const STATUS_LABELS = {
   REVISION_REQUESTED: 'Changes requested',
 };
 const DELETABLE_ACTIVITY_STATUSES = ['PENDING', 'REVISION_REQUESTED'];
+const MAX_PHOTOS = 10;
 
 const esc = (value) => String(value ?? '')
   .replaceAll('&', '&amp;')
@@ -55,7 +56,15 @@ function photoStatusNotice(activity) {
   return '';
 }
 
-const errorText = (error) => esc(error?.message || 'Something went wrong');
+const errorMessage = (error) => String(error?.message || 'Something went wrong');
+const errorText = (error) => esc(errorMessage(error));
+const plural = (count, singular, pluralWord = `${singular}s`) => `${count} ${count === 1 ? singular : pluralWord}`;
+
+function formatBytes(bytes) {
+  if (!bytes) return '0 B';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 function navigate(path) {
   let target = path;
@@ -90,10 +99,10 @@ function authLayout(title, lead, content) {
       <section class="auth-intro">
         <div class="brand-mark">
           <span class="mark">${icon('clipboard')}</span>
-          <span>Field Notes</span>
+          <span>Volunteerism Portal</span>
         </div>
-        <h1>Proof of service, kept beautifully.</h1>
-        <p>A simple record of the hours, people, and places that make your campus stronger.</p>
+        <h1>Track your volunteer hours.</h1>
+        <p>Submit your activities, upload photos, and check your approval status in one place.</p>
       </section>
       <section class="auth-card-wrap">
         <div class="auth-card">
@@ -146,9 +155,12 @@ function shell(content, active = '/dashboard') {
   return `
     <div class="shell">
       <aside class="sidebar" id="sidebar">
-        <div class="brand-mark">
-          <span class="mark">${icon('clipboard')}</span>
-          <span>Field Notes</span>
+        <div class="sidebar-head">
+          <div class="brand-mark">
+            <span class="mark">${icon('clipboard')}</span>
+            <span>Volunteerism Portal</span>
+          </div>
+          <button class="sidebar-close mobile-only" id="close-menu-button" type="button" aria-label="Close navigation">${icon('x')}</button>
         </div>
         <div>
           <div class="nav-label">${esc(user.role.toLowerCase())} workspace</div>
@@ -167,10 +179,11 @@ function shell(content, active = '/dashboard') {
           <button class="button logout-button" id="logout-button">${icon('logout')} Sign out</button>
         </div>
       </aside>
+      <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
       <main class="main">
         <div class="mobile-bar">
           <button id="menu-button" aria-label="Open navigation">${icon('menu')}</button>
-          <div class="brand-mark"><span class="mark">${icon('clipboard')}</span><span>Field Notes</span></div>
+          <div class="brand-mark"><span class="mark">${icon('clipboard')}</span><span>Volunteerism Portal</span></div>
           <span aria-hidden="true"></span>
         </div>
         <div class="page-content">${content}</div>
@@ -182,7 +195,7 @@ function shell(content, active = '/dashboard') {
 async function renderLogin() {
   app.innerHTML = authLayout(
     'Welcome back',
-    'Sign in to keep your volunteerism record moving.',
+    'Sign in to your account.',
     `<form class="auth-form" id="login-form">
       ${field('identifier', 'Student ID or login name', 'text', '', 'autocomplete="username"')}
       ${field('password', 'Password', 'password', '', 'autocomplete="current-password"')}
@@ -204,14 +217,14 @@ async function renderLogin() {
       setUser(result.user);
       navigate('/dashboard');
     } catch (error) {
-      message.textContent = errorText(error).replaceAll('&quot;', '"');
+      message.textContent = errorMessage(error);
     }
   });
 }
 
 async function renderRegister() {
   app.innerHTML = authLayout(
-    'Create your record',
+    'Create an account',
     'Your recovery code is shown once, so save it somewhere safe.',
     `<form class="auth-form" id="register-form">
       ${field('studentId', 'Student ID', 'text', '', 'autocomplete="username"')}
@@ -245,7 +258,7 @@ async function renderRegister() {
         <a class="button button-primary" href="#/login">Continue to sign in</a>`,
       );
     } catch (error) {
-      message.textContent = errorText(error).replaceAll('&quot;', '"');
+      message.textContent = errorMessage(error);
     }
   });
 }
@@ -279,7 +292,7 @@ async function renderRecover() {
       });
       navigate('/login');
     } catch (error) {
-      message.textContent = errorText(error).replaceAll('&quot;', '"');
+      message.textContent = errorMessage(error);
     }
   });
 }
@@ -308,7 +321,7 @@ async function renderChangePassword() {
       setUser(result.user);
       navigate('/dashboard');
     } catch (error) {
-      message.textContent = errorText(error).replaceAll('&quot;', '"');
+      message.textContent = errorMessage(error);
     }
   });
 }
@@ -318,12 +331,24 @@ function attachShell() {
     await logout();
     navigate('/login');
   });
+  const setMenuOpen = (open) => {
+    document.querySelector('#sidebar')?.classList.toggle('open', open);
+    document.querySelector('#sidebar-backdrop')?.classList.toggle('open', open);
+  };
   document.querySelector('#menu-button')?.addEventListener('click', () => {
-    document.querySelector('#sidebar')?.classList.toggle('open');
+    const isOpen = document.querySelector('#sidebar')?.classList.contains('open');
+    setMenuOpen(!isOpen);
   });
+  document.querySelector('#close-menu-button')?.addEventListener('click', () => setMenuOpen(false));
+  document.querySelector('#sidebar-backdrop')?.addEventListener('click', () => setMenuOpen(false));
   document.querySelectorAll('.sidebar a').forEach((link) => {
-    link.addEventListener('click', () => document.querySelector('#sidebar')?.classList.remove('open'));
+    link.addEventListener('click', () => setMenuOpen(false));
   });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && document.querySelector('#sidebar')?.classList.contains('open')) {
+      setMenuOpen(false);
+    }
+  }, { once: false });
 }
 
 function renderShell(content, active) {
@@ -361,7 +386,7 @@ function activityRows(activities, action = true, selectable = false) {
         <div class="activity-meta">
           <span>${icon('calendar')}${esc(formatDate(activity.activity_date))}</span>
           <span>${icon('clock')}${esc(hours(activity.volunteer_hours))} hours</span>
-          <span>${icon('image')}${esc(activity.photo_count || 0)} photos</span>
+          <span>${icon('image')}${esc(plural(activity.photo_count || 0, 'photo'))}</span>
         </div>
       </div>
       <div class="activity-card-actions">
@@ -383,7 +408,7 @@ async function renderStudentDashboard() {
   const data = await api('/student/dashboard');
   const stats = data.stats || {};
   renderShell(`
-    ${pageHeader('Student workspace', `Good to see you, ${data.user.fullName.split(' ')[0]}.`, 'Keep your service record current and easy to verify.', '<a class="button button-primary" href="#/activities/new">'+icon('plus')+' Add activity</a>')}
+    ${pageHeader('Student workspace', `Good to see you, ${data.user.fullName.split(' ')[0]}.`, 'View your volunteer hours and recent activities.', '<a class="button button-primary" href="#/activities/new">'+icon('plus')+' Add activity</a>')}
     <div class="stats-grid">
       ${statCard('Total activities', stats.total_activities || 0, 'accent')}
       ${statCard('Submitted hours', hours(stats.submitted_hours), 'blue')}
@@ -404,7 +429,7 @@ async function renderStudentActivities() {
   const activities = data.activities || [];
   const canBulkDelete = activities.some((activity) => DELETABLE_ACTIVITY_STATUSES.includes(activity.status));
   renderShell(`
-    ${pageHeader('Student workspace', 'My activities', 'Every record starts as a small field note.', '<a class="button button-primary" href="#/activities/new">'+icon('plus')+' Add activity</a>')}
+    ${pageHeader('Student workspace', 'My activities', 'View, edit, or delete your submitted activities.', '<a class="button button-primary" href="#/activities/new">'+icon('plus')+' Add activity</a>')}
     <section class="panel">
       ${activities.length ? `<div class="bulk-toolbar"><label class="select-all"><input id="select-all-activities" type="checkbox" ${canBulkDelete ? '' : 'disabled'}> Select all</label><button class="button button-danger button-small" id="delete-selected-activities" disabled>Delete selected</button></div>` : ''}
       ${activityRows(activities, true, true)}
@@ -444,14 +469,14 @@ async function renderStudentActivities() {
 function activityFormMarkup(activity) {
   const editing = Boolean(activity);
   let title = 'Add an activity';
-  let subtitle = 'Document the event while the details are still fresh.';
+  let subtitle = 'Enter your activity details and upload photos.';
   let photoLabel = '(required)';
   let photoRequired = 'required';
   let cancelHref = '#/activities';
-  let submitLabel = 'Review and submit';
+  let submitLabel = 'Submit activity';
   if (editing) {
     title = 'Edit activity';
-    subtitle = 'Update the record before sending it back for review.';
+    subtitle = 'Update your activity details or upload new photos.';
     photoLabel = '(optional; selecting new photos replaces the existing set)';
     photoRequired = '';
     cancelHref = `#/activities/${activity.id}`;
@@ -459,19 +484,35 @@ function activityFormMarkup(activity) {
   }
   return `
     ${pageHeader('Student workspace', title, subtitle)}
-    <form class="panel" id="activity-form">
-      <div class="form-grid">
-        ${field('activityDate', 'Date of activity', 'date', activity?.activity_date || '')}
-        ${field('eventName', 'Event name', 'text', activity?.event_name || '', 'placeholder="Community clean-up drive"')}
-        ${field('volunteerHours', 'Volunteer hours', 'number', activity?.volunteer_hours || '', 'min="0.1" step="0.1"')}
-        <div class="field full"><label for="notes">Notes for the evaluator</label><textarea id="notes" name="notes" placeholder="Anything that helps verify this record?">${esc(activity?.notes || '')}</textarea></div>
-        <div class="field full photo-input">
-          <label for="photos">Supporting photos ${photoLabel}</label>
+    <form class="panel activity-form" id="activity-form">
+      <section class="form-section">
+        <div class="form-section-head">
+          <h2>Activity details</h2>
+          <p>Provide the event name, date, and hours rendered.</p>
+        </div>
+        <div class="form-grid">
+          <div class="field full"><label for="eventName">Event name</label><input id="eventName" name="eventName" type="text" value="${esc(activity?.event_name || '')}" placeholder="Community clean-up drive" required></div>
+          ${field('activityDate', 'Date of activity', 'date', activity?.activity_date || '', 'required')}
+          ${field('volunteerHours', 'Volunteer hours', 'number', activity?.volunteer_hours || '', 'min="0.1" step="0.1" placeholder="4.5" required')}
+        </div>
+      </section>
+      <section class="form-section">
+        <div class="form-section-head">
+          <h2>Supporting photos</h2>
+          <p>Attach clear photo evidence for evaluator verification.</p>
+        </div>
+        <div class="photo-input">
+          <div class="photo-dropzone-head">
+            ${icon('image')}
+            <div>
+              <label for="photos">Upload photos ${photoLabel}</label>
+              <p class="help">JPEG, PNG, or WebP · Up to 10 photos per activity, compressed automatically.</p>
+            </div>
+          </div>
           <input id="photos" name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple ${photoRequired}>
-          <p class="help">JPEG, PNG, or WebP. The server compresses photos before saving them.</p>
           <div id="photo-preview" class="photo-preview-grid"></div>
         </div>
-      </div>
+      </section>
       <p class="form-error" id="form-message"></p>
       <div class="form-actions"><a class="button button-quiet" href="${cancelHref}">Cancel</a><button class="button button-primary" type="submit">${submitLabel}</button></div>
     </form>
@@ -486,22 +527,36 @@ async function renderActivityForm(id = null) {
   const input = document.querySelector('#photos');
   const preview = document.querySelector('#photo-preview');
   const message = document.querySelector('#form-message');
+  const submitButton = form.querySelector('button[type="submit"]');
+  const submitLabel = submitButton.textContent;
   if (activity?.photos?.length) {
     preview.innerHTML = `<p class="help full">Current photos</p>${activity.photos.map((photo) => `<figure class="photo-thumb"><img loading="lazy" decoding="async" src="${photo.url}" alt="${esc(photo.originalName)}"><figcaption>${esc(photo.originalName)}</figcaption></figure>`).join('')}`;
   }
   input.addEventListener('change', () => {
     const files = [...input.files];
+    if (files.length > MAX_PHOTOS) {
+      input.value = '';
+      preview.innerHTML = '';
+      message.className = 'form-error';
+      message.textContent = `You can upload at most ${MAX_PHOTOS} photos per activity.`;
+      return;
+    }
+    message.textContent = '';
     preview.innerHTML = files.length
-      ? `<p class="help full">${files.length} photo${files.length === 1 ? '' : 's'} selected</p><ul class="photo-file-list">${files.map((file) => `<li>${esc(file.name)}</li>`).join('')}</ul>`
+      ? `<p class="help full">${esc(plural(files.length, 'photo'))} selected</p><ul class="photo-file-list">${files.map((file) => `<li><span>${esc(file.name)}</span><small>${esc(formatBytes(file.size))}</small></li>`).join('')}</ul>`
       : '';
   });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     message.textContent = '';
+    if (input.files.length > MAX_PHOTOS) {
+      message.className = 'form-error';
+      message.textContent = `You can upload at most ${MAX_PHOTOS} photos per activity.`;
+      return;
+    }
     const formData = new FormData(form);
     if (id && input.files.length) formData.append('replacePhotos', 'true');
     const hasPhotos = input.files.length > 0;
-    const submitButton = form.querySelector('button[type="submit"]');
     submitButton.disabled = true;
     submitButton.textContent = hasPhotos ? 'Uploading…' : 'Saving…';
     message.className = 'form-error upload-status';
@@ -530,23 +585,30 @@ async function renderActivityForm(id = null) {
       submitButton.disabled = false;
       submitButton.textContent = submitLabel;
       message.className = 'form-error';
-      message.textContent = errorText(error).replaceAll('&quot;', '"');
+      message.textContent = errorMessage(error);
     }
   });
 }
 
-function detailsMarkup(activity, canEdit = false, review = false) {
+function detailsMarkup(activity, canEdit = false, review = false, asideExtra = '') {
   let workspace = 'Student workspace';
-  if (review) workspace = 'Evaluator workspace';
+  let backHref = '#/activities';
+  if (review) {
+    workspace = 'Evaluator workspace';
+    backHref = '#/submissions';
+  } else if (currentUser()?.role === 'ADMIN') {
+    backHref = '#/records';
+  }
   let editAction = '';
   if (canEdit) editAction = `<a class="button button-secondary" href="#/activities/${activity.id}/edit">Edit activity</a>`;
+  const headerActions = `<div class="page-actions"><a class="button button-quiet" href="${backHref}">Back</a>${editAction}</div>`;
   let notesMarkup = '';
   if (activity.notes) {
     notesMarkup = `<h3 class="section-label">Notes</h3><p class="body-copy">${esc(activity.notes)}</p>`;
   }
   let photosMarkup = '<div class="empty">No photos attached.</div>';
   if (activity.photos?.length) {
-    photosMarkup = `<div class="photo-gallery">${activity.photos.map((photo) => `<figure class="photo-thumb"><a href="${photo.url}" target="_blank"><img loading="lazy" src="${photo.url}" alt="${esc(photo.originalName)}"></a><figcaption>${esc(photo.originalName)}</figcaption></figure>`).join('')}</div>`;
+    photosMarkup = `<div class="photo-gallery">${activity.photos.map((photo, index) => `<figure class="photo-thumb"><button type="button" class="photo-thumb-button" data-photo-index="${index}"><img loading="lazy" src="${photo.url}" alt="${esc(photo.originalName)}"><figcaption>${esc(photo.originalName)}</figcaption></button></figure>`).join('')}</div>`;
   }
   let evaluationsMarkup = '<div class="empty">Waiting for an evaluator.</div>';
   if (activity.evaluations?.length) {
@@ -557,11 +619,11 @@ function detailsMarkup(activity, canEdit = false, review = false) {
     deleteMarkup = '<section class="panel"><button class="button button-danger" id="delete-activity">Delete activity</button><p class="help">Only pending or changes-requested records can be deleted.</p></section>';
   }
   return `
-    ${pageHeader(workspace, activity.event_name, `${activity.student_name || 'Your activity'} · submitted ${formatDateTime(activity.submitted_at)}`, editAction)}
+    ${pageHeader(workspace, activity.event_name, `${activity.student_name || 'Your activity'} · Submitted ${formatDateTime(activity.submitted_at)}`, headerActions)}
     <div class="detail-grid">
       <div>
         <section class="panel">
-          <div class="panel-heading"><div><h2>Activity details</h2><p>${statusBadge(activity.status)}</p></div></div>
+          <div class="panel-heading"><h2>Activity details</h2>${statusBadge(activity.status)}</div>
           <dl class="meta-list">
             <div><dt>Student</dt><dd>${esc(activity.student_name || '—')}</dd></div>
             <div><dt>Student ID</dt><dd>${esc(activity.student_number || '—')}</dd></div>
@@ -572,11 +634,12 @@ function detailsMarkup(activity, canEdit = false, review = false) {
         </section>
         ${photoStatusNotice(activity)}
         <section class="panel">
-          <div class="panel-heading"><div><h2>Supporting photos</h2><p>${activity.photos?.length || 0} compressed images</p></div></div>
+          <div class="panel-heading"><div><h2>Supporting photos</h2><p>${esc(plural(activity.photos?.length || 0, 'compressed image'))}</p></div></div>
           ${photosMarkup}
         </section>
       </div>
       <aside>
+        ${asideExtra}
         <section class="panel">
           <div class="panel-heading"><div><h2>Evaluation history</h2><p>Feedback stays with the record.</p></div></div>
           ${evaluationsMarkup}
@@ -587,10 +650,57 @@ function detailsMarkup(activity, canEdit = false, review = false) {
   `;
 }
 
+function attachPhotoLightbox(photos) {
+  if (!photos?.length) return;
+  const dialog = document.createElement('dialog');
+  dialog.className = 'photo-lightbox';
+  dialog.innerHTML = `
+    <div class="photo-lightbox-head">
+      <div class="photo-lightbox-meta"><strong id="lightbox-name"></strong><small id="lightbox-meta"></small></div>
+      <button type="button" class="button button-quiet button-small" id="lightbox-close" aria-label="Close photo viewer">${icon('x')} Close</button>
+    </div>
+    <div class="photo-lightbox-stage"><img id="lightbox-img" alt=""></div>
+    <div class="photo-lightbox-foot">
+      <button type="button" class="button button-quiet button-small" id="lightbox-prev">Previous</button>
+      <span id="lightbox-count"></span>
+      <button type="button" class="button button-quiet button-small" id="lightbox-next">Next</button>
+    </div>
+  `;
+  document.querySelector('.page-content')?.appendChild(dialog);
+  let index = 0;
+  const show = (nextIndex) => {
+    index = (nextIndex + photos.length) % photos.length;
+    const photo = photos[index];
+    const image = dialog.querySelector('#lightbox-img');
+    image.src = photo.url;
+    image.alt = photo.originalName;
+    dialog.querySelector('#lightbox-name').textContent = photo.originalName;
+    dialog.querySelector('#lightbox-meta').textContent = formatBytes(photo.fileSize);
+    dialog.querySelector('#lightbox-count').textContent = `${index + 1} / ${photos.length}`;
+    dialog.querySelector('#lightbox-prev').disabled = photos.length < 2;
+    dialog.querySelector('#lightbox-next').disabled = photos.length < 2;
+  };
+  document.querySelectorAll('[data-photo-index]').forEach((button) => {
+    button.addEventListener('click', () => {
+      show(Number(button.dataset.photoIndex));
+      dialog.showModal();
+    });
+  });
+  dialog.querySelector('#lightbox-close').addEventListener('click', () => dialog.close());
+  dialog.querySelector('#lightbox-prev').addEventListener('click', () => show(index - 1));
+  dialog.querySelector('#lightbox-next').addEventListener('click', () => show(index + 1));
+  dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
+  dialog.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowLeft') show(index - 1);
+    if (event.key === 'ArrowRight') show(index + 1);
+  });
+}
+
 async function renderActivityDetail(id) {
   const activity = (await api(`/activities/${id}`)).activity;
   const user = currentUser();
   renderShell(detailsMarkup(activity, user.role === 'STUDENT' && DELETABLE_ACTIVITY_STATUSES.includes(activity.status)), '/activities');
+  attachPhotoLightbox(activity.photos);
   document.querySelector('#delete-activity')?.addEventListener('click', async () => {
     if (!window.confirm('Delete this activity and its photos?')) return;
     try {
@@ -603,10 +713,10 @@ async function renderActivityDetail(id) {
   pollWhileProcessing([activity], `/activities/${id}`, () => renderActivityDetail(id));
 }
 
-function submissionTable(items, reviewPath = '/submissions') {
+function submissionTable(items, reviewPath = '/submissions', actionLabel = 'Review') {
   if (!items?.length) return '<div class="empty">'+icon('clipboard')+'<div>No submissions match these filters.</div></div>';
   return `<div class="table-wrap"><table><thead><tr><th>Student</th><th>Event</th><th>Date</th><th>Hours</th><th>Photos</th><th>Status</th><th></th></tr></thead><tbody>${items.map((item) => `
-    <tr><td><strong>${esc(item.student_name)}</strong><br><small>${esc(item.student_number)}</small></td><td>${esc(item.event_name)}</td><td>${esc(formatDate(item.activity_date))}</td><td>${esc(hours(item.volunteer_hours))}</td><td>${esc(item.photo_count)}</td><td>${statusBadge(item.status)}</td><td><a class="button button-quiet button-small" href="#${reviewPath}/${item.id}">Review</a></td></tr>`).join('')}</tbody></table></div>`;
+    <tr><td><strong>${esc(item.student_name)}</strong><br><small>${esc(item.student_number)}</small></td><td>${esc(item.event_name)}</td><td>${esc(formatDate(item.activity_date))}</td><td>${esc(hours(item.volunteer_hours))}</td><td>${esc(item.photo_count)}</td><td>${statusBadge(item.status)}</td><td><a class="button button-quiet button-small" href="#${reviewPath}/${item.id}">${esc(actionLabel)}</a></td></tr>`).join('')}</tbody></table></div>`;
 }
 
 async function renderEvaluatorDashboard() {
@@ -616,7 +726,7 @@ async function renderEvaluatorDashboard() {
   ]);
   const stats = summary.stats || {};
   renderShell(`
-    ${pageHeader('Evaluator workspace', 'Review the work waiting for you.', 'Start with pending submissions, then leave a clear decision.')}
+    ${pageHeader('Evaluator workspace', 'Pending reviews', 'Review submitted activities and approve or request changes.')}
     <div class="stats-grid">
       ${statCard('Pending review', stats.pending || 0, 'accent')}
       ${statCard('Approved', stats.approved || 0, 'green')}
@@ -629,7 +739,7 @@ async function renderEvaluatorDashboard() {
 
 async function renderSubmissions() {
   renderShell(`
-    ${pageHeader('Evaluator workspace', 'Submission queue', 'Find a student record, inspect the evidence, and record your decision.')}
+    ${pageHeader('Evaluator workspace', 'Submission queue', 'Search activities, check photos, and save your decision.')}
     <section class="panel">
       <form class="filters" id="submission-filters">
         <div class="field"><label for="search">Search</label><input id="search" name="search" placeholder="Student ID, name, or event"></div>
@@ -654,17 +764,15 @@ async function renderSubmissions() {
 
 function evaluatorPanel(activity) {
   if (['PENDING', 'REVISION_REQUESTED'].includes(activity.status)) {
-    return `<section class="panel review-panel"><div class="panel-heading"><div><h2>Make a decision</h2><p>Be specific when asking for changes.</p></div></div><form id="evaluation-form"><div class="field"><label for="evaluationStatus">Result</label><select id="evaluationStatus" name="status"><option value="APPROVED">Approve</option><option value="REVISION_REQUESTED">Request revision</option><option value="REJECTED">Reject</option></select></div><div class="field"><label for="remarks">Remarks</label><textarea id="remarks" name="remarks" placeholder="What should the student know?"></textarea></div><p class="form-error" id="form-message"></p><div class="review-actions"><button class="button button-primary" type="submit">${icon('check')} Save evaluation</button><a class="button button-quiet" href="#/submissions">Back to queue</a></div></form></section>`;
+    return `<section class="panel review-panel"><div class="panel-heading"><div><h2>Make a decision</h2><p>Be specific when asking for changes.</p></div></div><form id="evaluation-form"><div class="field"><label for="evaluationStatus">Result</label><select id="evaluationStatus" name="status"><option value="APPROVED">Approve</option><option value="REVISION_REQUESTED">Request changes</option><option value="REJECTED">Reject</option></select></div><div class="field"><label for="remarks">Remarks</label><textarea id="remarks" name="remarks" placeholder="What should the student know?"></textarea></div><p class="form-error" id="form-message"></p><div class="review-actions"><button class="button button-primary" type="submit">${icon('check')} Save evaluation</button><a class="button button-quiet" href="#/submissions">Back to queue</a></div></form></section>`;
   }
   return '<section class="notice"><strong>This submission is locked.</strong><p>Evaluation history is preserved and cannot be overwritten.</p></section>';
 }
 
 async function renderEvaluatorDetail(id) {
   const activity = (await api(`/evaluator/submissions/${id}`)).activity;
-  renderShell(`
-    ${detailsMarkup(activity, false, true)}
-    ${evaluatorPanel(activity)}
-  `, '/submissions');
+  renderShell(detailsMarkup(activity, false, true, evaluatorPanel(activity)), '/submissions');
+  attachPhotoLightbox(activity.photos);
   const form = document.querySelector('#evaluation-form');
   if (!form) return;
   const status = document.querySelector('#evaluationStatus');
@@ -690,7 +798,7 @@ async function renderEvaluatorDetail(id) {
       });
       navigate('/submissions');
     } catch (error) {
-      message.textContent = errorText(error).replaceAll('&quot;', '"');
+      message.textContent = errorMessage(error);
     }
   });
 }
@@ -722,7 +830,7 @@ async function renderStudents() {
 async function renderHistory() {
   const data = await api('/evaluator/evaluations');
   renderShell(`
-    ${pageHeader('Evaluator workspace', 'Evaluation history', 'A transparent record of decisions made in the system.')}
+    ${pageHeader('Evaluator workspace', 'Evaluation history', 'Past decisions made by evaluators.')}
     <section class="panel">${evaluationTable(data.evaluations, 'No evaluations yet.')}</section>
   `, '/history');
 }
@@ -731,7 +839,7 @@ async function renderAdminDashboard() {
   const data = await api('/admin/dashboard');
   const stats = data.stats || {};
   renderShell(`
-    ${pageHeader('Admin workspace', 'System overview', 'A clear view of participation, review work, and approved service.')}
+    ${pageHeader('Admin workspace', 'System overview', 'Summary of users, pending reviews, and approved hours.')}
     <div class="stats-grid">
       ${statCard('Students', data.roleCounts?.find((row) => row.role === 'STUDENT')?.count || 0, 'accent')}
       ${statCard('Evaluators', data.roleCounts?.find((row) => row.role === 'EVALUATOR')?.count || 0, 'blue')}
@@ -742,7 +850,7 @@ async function renderAdminDashboard() {
   `, '/dashboard');
 }
 
-function userTable(users) {
+function userTable(users, currentUserId) {
   if (!users?.length) return '<div class="empty">No accounts found.</div>';
   const rows = users.map((item) => {
     let access = '<span class="status rejected">Inactive</span>';
@@ -751,14 +859,40 @@ function userTable(users) {
       access = '<span class="status approved">Active</span>';
       accountAction = 'Deactivate';
     }
-    return `<tr><td><strong>${esc(item.full_name)}</strong></td><td>${esc(item.student_id || item.login_name)}</td><td>${esc(item.role)}</td><td>${access}</td><td><button class="button button-quiet button-small" data-reset="${item.id}">Reset</button> <button class="button button-quiet button-small" data-toggle="${item.id}" data-active="${item.is_active}">${accountAction}</button></td></tr>`;
+    const deleteAction = item.id !== currentUserId
+      ? `<button class="button button-danger button-small" data-delete="${item.id}" data-name="${esc(item.full_name)}">Delete</button>`
+      : '';
+    return `<tr><td><strong>${esc(item.full_name)}</strong></td><td>${esc(item.student_id || item.login_name)}</td><td>${esc(item.role)}</td><td>${access}</td><td><div class="table-actions"><button class="button button-quiet button-small" data-reset="${item.id}">Reset password</button><button class="button button-quiet button-small" data-toggle="${item.id}" data-active="${item.is_active}">${accountAction}</button>${deleteAction}</div></td></tr>`;
   }).join('');
   return `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Identifier</th><th>Role</th><th>Access</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
+function formatAuditDetails(details) {
+  if (!details) return '—';
+  const text = String(details).trim();
+  if (text.startsWith('{')) {
+    try {
+      const data = JSON.parse(text);
+      if (data && typeof data === 'object' && !Array.isArray(data)) {
+        if (data.status) {
+          const label = STATUS_LABELS[data.status] || data.status;
+          return data.remarks ? `${label}: ${data.remarks}` : label;
+        }
+        return Object.entries(data)
+          .filter(([, value]) => value !== '' && value != null)
+          .map(([key, value]) => `${key}: ${value}`)
+          .join(', ') || '—';
+      }
+    } catch {
+      // Fall back to the raw string if it is not valid JSON.
+    }
+  }
+  return text;
+}
+
 function auditTable(logs) {
   if (!logs?.length) return '<div class="empty">No audit events yet.</div>';
-  const rows = logs.map((item) => `<tr><td><strong>${esc(item.action)}</strong></td><td>${esc(item.actor_name || 'System')}</td><td>${esc(item.entity_type)} ${esc(item.entity_id || '')}</td><td>${esc(item.details)}</td><td>${esc(formatDateTime(item.created_at))}</td></tr>`).join('');
+  const rows = logs.map((item) => `<tr><td><strong>${esc(item.action)}</strong></td><td>${esc(item.actor_name || 'System')}</td><td>${esc(item.entity_type)} ${esc(item.entity_id || '')}</td><td>${esc(formatAuditDetails(item.details))}</td><td>${esc(formatDateTime(item.created_at))}</td></tr>`).join('');
   return `<div class="table-wrap"><table><thead><tr><th>Action</th><th>Actor</th><th>Entity</th><th>Details</th><th>Date</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
@@ -788,7 +922,7 @@ async function renderUsers() {
     const params = new URLSearchParams();
     for (const [key, value] of values) if (value) params.set(key, value);
     const data = await api(`/admin/users?${params}`);
-    document.querySelector('#user-results').innerHTML = userTable(data.users);
+    document.querySelector('#user-results').innerHTML = userTable(data.users, currentUser()?.id);
     document.querySelectorAll('[data-reset]').forEach((button) => button.addEventListener('click', async () => {
       if (!window.confirm('Reset this password?')) return;
       try {
@@ -805,15 +939,24 @@ async function renderUsers() {
       try { await api(`/admin/users/${button.dataset.toggle}`, { method: 'PATCH', body: JSON.stringify({ isActive: !active }) }); await load(); }
       catch (error) { message.innerHTML = `<div class="notice error">${errorText(error)}</div>`; }
     }));
+    document.querySelectorAll('[data-delete]').forEach((button) => button.addEventListener('click', async () => {
+      if (!window.confirm(`Permanently delete ${button.dataset.name} and all of their activities and photos?`)) return;
+      try {
+        await api(`/admin/users/${button.dataset.delete}`, { method: 'DELETE' });
+        message.innerHTML = `<div class="notice success"><strong>Account deleted.</strong><p>${esc(button.dataset.name)} and their data were removed.</p></div>`;
+        await load();
+      } catch (error) { message.innerHTML = `<div class="notice error">${errorText(error)}</div>`; }
+    }));
   };
   document.querySelector('#user-filters').addEventListener('submit', (event) => { event.preventDefault(); load(); });
   document.querySelector('#create-user-form').addEventListener('submit', async (event) => {
     event.preventDefault();
+    const form = event.currentTarget;
     try {
-      const values = new FormData(event.currentTarget);
+      const values = new FormData(form);
       const result = await api('/admin/users', { method: 'POST', body: JSON.stringify(Object.fromEntries(values)) });
       message.innerHTML = `<div class="notice success"><strong>Account created.</strong><p>Temporary password: <strong>${esc(result.temporaryPassword)}</strong></p></div>`;
-      event.currentTarget.reset();
+      form.reset();
       await load();
     } catch (error) { message.innerHTML = `<div class="notice error">${errorText(error)}</div>`; }
   });
@@ -824,14 +967,14 @@ async function renderAdminRecords() {
   const data = await api('/admin/activities');
   renderShell(`
     ${pageHeader('Admin workspace', 'Volunteerism records', 'All submitted activities across the system.')}
-    <section class="panel"><form class="filters" id="record-filters"><div class="field"><label for="search">Search</label><input id="search" name="search" placeholder="Student or event"></div><div class="field"><label for="status">Status</label><select id="status" name="status"><option value="">All statuses</option><option value="PENDING">Waiting for review</option><option value="APPROVED">Approved</option><option value="REJECTED">Rejected</option><option value="REVISION_REQUESTED">Changes requested</option></select></div><button class="button button-secondary" type="submit">${icon('search')} Find</button></form><div id="record-results">${submissionTable(data.activities, '/activities')}</div></section>
+    <section class="panel"><form class="filters" id="record-filters"><div class="field"><label for="search">Search</label><input id="search" name="search" placeholder="Student or event"></div><div class="field"><label for="status">Status</label><select id="status" name="status"><option value="">All statuses</option><option value="PENDING">Waiting for review</option><option value="APPROVED">Approved</option><option value="REJECTED">Rejected</option><option value="REVISION_REQUESTED">Changes requested</option></select></div><button class="button button-secondary" type="submit">${icon('search')} Find</button></form><div id="record-results">${submissionTable(data.activities, '/activities', 'Open')}</div></section>
   `, '/records');
   document.querySelector('#record-filters').addEventListener('submit', async (event) => {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
     const params = new URLSearchParams(Object.fromEntries(values));
     const result = await api(`/admin/activities?${params}`);
-    document.querySelector('#record-results').innerHTML = submissionTable(result.activities, '/activities');
+    document.querySelector('#record-results').innerHTML = submissionTable(result.activities, '/activities', 'Open');
   });
 }
 
@@ -848,24 +991,67 @@ async function renderAudit() {
 async function renderProfile() {
   const user = currentUser();
   renderShell(`
-    ${pageHeader('Account', 'My profile', 'Keep your name current across the record system.')}
-    <section class="panel"><form id="profile-form" class="form-grid">
-      ${field('fullName', 'Full name', 'text', user.fullName)}
-      <div class="callout full">${icon('shield')} Your role and login identifier are managed by the system.</div>
-      <p class="form-error full" id="form-message"></p>
-      <div class="form-actions full"><button class="button button-primary" type="submit">Save profile</button></div>
-    </form></section>
+    ${pageHeader('Account', 'My profile', 'Keep your name and password current.')}
+    <div class="profile-grid">
+      <section class="panel">
+        <div class="panel-heading"><div><h2>Profile details</h2><p>Your display name across records.</p></div></div>
+        <form id="profile-form" class="form-grid">
+          <div class="field full"><label for="fullName">Full name</label><input id="fullName" name="fullName" type="text" value="${esc(user.fullName)}" required></div>
+          <div class="callout full">${icon('shield')} Your role and login identifier are managed by the system.</div>
+          <p class="form-error full" id="form-message"></p>
+          <div class="form-actions full"><button class="button button-primary" type="submit">Save profile</button></div>
+        </form>
+      </section>
+      <section class="panel">
+        <div class="panel-heading"><div><h2>Change password</h2><p>Update your password without a recovery code.</p></div></div>
+        <form id="profile-password-form" class="form-grid">
+          <div class="field full"><label for="currentPassword">Current password</label><input id="currentPassword" name="currentPassword" type="password" autocomplete="current-password" required></div>
+          ${field('newPassword', 'New password', 'password', '', 'autocomplete="new-password" minlength="8" required')}
+          ${field('confirmPassword', 'Confirm new password', 'password', '', 'autocomplete="new-password" minlength="8" required')}
+          <p class="form-error full" id="password-message"></p>
+          <div class="form-actions full"><button class="button button-primary" type="submit">Update password</button></div>
+        </form>
+      </section>
+    </div>
   `, '/profile');
   document.querySelector('#profile-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const message = document.querySelector('#form-message');
+    message.className = 'form-error';
+    message.textContent = '';
     try {
       const values = new FormData(event.currentTarget);
       const result = await api('/me', { method: 'PATCH', body: JSON.stringify({ fullName: values.get('fullName') }) });
       setUser(result.user);
       message.className = 'form-error success-text';
       message.textContent = 'Profile saved.';
-    } catch (error) { message.textContent = errorText(error).replaceAll('&quot;', '"'); }
+    } catch (error) { message.textContent = errorMessage(error); }
+  });
+  document.querySelector('#profile-password-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const message = document.querySelector('#password-message');
+    message.className = 'form-error';
+    message.textContent = '';
+    const values = new FormData(form);
+    const newPassword = String(values.get('newPassword') ?? '');
+    if (newPassword !== String(values.get('confirmPassword') ?? '')) {
+      message.textContent = 'New passwords do not match';
+      return;
+    }
+    try {
+      const result = await api('/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword: values.get('currentPassword'),
+          password: newPassword,
+        }),
+      });
+      setUser(result.user);
+      form.reset();
+      message.className = 'form-error success-text';
+      message.textContent = 'Password updated.';
+    } catch (error) { message.textContent = errorMessage(error); }
   });
 }
 

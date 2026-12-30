@@ -1,6 +1,7 @@
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { now } from './auth.js';
+import { PHOTO_LIMITS } from './constants.js';
 import { compressFiles, removeCompressed, audit } from './routes/helpers.js';
 import { PHOTO_DIRECTORY, TEMP_DIRECTORY, removeFile } from './uploads.js';
 
@@ -75,6 +76,9 @@ export async function processPhotoJob(store, jobId) {
   try {
     files = JSON.parse(job.files_json);
     if (!Array.isArray(files)) throw new Error('Photo job files are invalid');
+    if (files.length > PHOTO_LIMITS.maxFiles) {
+      throw new Error(`You can upload at most ${PHOTO_LIMITS.maxFiles} photos per activity`);
+    }
     if (!store.activities.byId(job.activity_id)) {
       await removeJobFiles(files);
       store.photoJobs.remove(jobId);

@@ -10,6 +10,8 @@ import { applyMigrations, migrationState } from '../backend/migrate.js';
 import { hashPassword, verifyPassword } from '../backend/auth.js';
 import { processPhotoJob, startPhotoWorker } from '../backend/photo-worker.js';
 import { createActivitiesRouter } from '../backend/routes/activities.js';
+import { createAdminRouter } from '../backend/routes/admin.js';
+import { createAuthRouter } from '../backend/routes/auth.js';
 import { removeFile, TEMP_DIRECTORY } from '../backend/uploads.js';
 import { cleanActivityFields } from '../backend/validation.js';
 
@@ -166,5 +168,161 @@ test('startPhotoWorker cleans up orphaned temp files while keeping pending job f
   } finally {
     await removeFile(orphanPath);
     await removeFile(keptPath);
+  }
+});
+
+test('POST /api/activities rejects more than 10 photos with a clear error', async () => {
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64',
+  );
+  const store = {
+    sessions: {
+      byToken: () => ({ session_id: 1, id: 7, role: 'STUDENT', is_active: 1 }),
+      touch() {},
+    },
+    activities: {},
+    photoJobs: {},
+    photos: {},
+    evaluations: {},
+    audit: { create() {} },
+    transaction: (callback) => callback(),
+  };
+  const app = express();
+  app.use('/api', createActivitiesRouter(store));
+  const server = createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const form = new FormData();
+  form.append('activityDate', '2026-12-30');
+  form.append('eventName', 'Tree planting');
+  form.append('volunteerHours', '4');
+  for (let i = 0; i < 11; i += 1) {
+    form.append('photos', new Blob([png], { type: 'image/png' }), `photo-${i}.png`);
+  }
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/activities`, {
+      method: 'POST',
+      headers: { cookie: 'session=test' },
+      body: form,
+    });
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), {
+      error: 'You can upload at most 10 photos per activity',
+    });
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('POST /api/auth/change-password verifies currentPassword when not forced', async () => {
+  let passwordHash = hashPassword('old-password-1');
+  const user = {
+    id: 7,
+    student_id: '2026-0001',
+    full_name: 'Student One',
+    login_name: null,
+    role: 'STUDENT',
+    is_active: 1,
+    must_change_password: 0,
+    get password_hash() { return passwordHash; },
+  };
+  const store = {
+    sessions: {
+      byToken: () => ({ session_id: 1, ...user }),
+      touch() {},
+      removeForUser() {},
+      create() {},
+    },
+    users: {
+      byId: () => user,
+      setPassword: (nextHash) => { passwordHash = nextHash; },
+    },
+    audit: { create() {} },
+    transaction: (callback) => callback(),
+  };
+  const app = express();
+  app.use(express.json());
+  app.use('/api', createAuthRouter(store));
+  const server = createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/api/auth/change-password`;
+  const options = {
+    method: 'POST',
+    headers: { cookie: 'session=test', 'content-type': 'application/json' },
+  };
+  try {
+    const wrong = await fetch(url, {
+      ...options,
+      body: JSON.stringify({ currentPassword: 'wrong-password', password: 'new-password-2' }),
+    });
+    assert.equal(wrong.status, 400);
+
+    const ok = await fetch(url, {
+      ...options,
+      body: JSON.stringify({ currentPassword: 'old-password-1', password: 'new-password-2' }),
+    });
+    assert.equal(ok.status, 200);
+    assert.equal(verifyPassword('new-password-2', passwordHash), true);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('admin can delete a single user while protecting self', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'volunteerism-admin-'));
+  const dbPath = path.join(directory, 'test.sqlite');
+  let store = openDatabase(dbPath);
+  applyMigrations(store);
+  store.db.close();
+  store = openDatabase(dbPath);
+  const ts = '2026-12-30T00:00:00.000Z';
+  const adminId = Number(store.users.createStaff('Admin One', 'admin1', hashPassword('pw123456'), 'ADMIN', ts).lastInsertRowid);
+  const evalId = Number(store.users.createStaff('Eval One', 'eval1', hashPassword('pw123456'), 'EVALUATOR', ts).lastInsertRowid);
+  const studentId = Number(store.users.createStudent('2026-0001', 'Student One', hashPassword('pw123456'), ts).lastInsertRowid);
+  const activityId = Number(store.activities.create(studentId, {
+    activityDate: '2026-12-30',
+    eventName: 'Park clean-up',
+    volunteerHours: 3,
+    notes: '',
+  }, ts).lastInsertRowid);
+  store.evaluations.create(activityId, evalId, 'APPROVED', 'Good', ts);
+  store.sessions.create(adminId, hashPassword('session-token'), '2027-12-30T00:00:00.000Z', ts);
+
+  const app = express();
+  app.use(express.json());
+  app.use('/api', (req, _res, next) => {
+    const origByToken = store.sessions.byToken;
+    store.sessions.byToken = () => ({
+      session_id: 1,
+      id: adminId,
+      role: 'ADMIN',
+      is_active: 1,
+      full_name: 'Admin One',
+      login_name: 'admin1',
+    });
+    req.restoreSession = () => { store.sessions.byToken = origByToken; };
+    next();
+  }, createAdminRouter(store));
+
+  const server = createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/api/admin/users`;
+  const headers = { cookie: 'session=test', 'content-type': 'application/json' };
+  try {
+    const selfDel = await fetch(`${base}/${adminId}`, { method: 'DELETE', headers });
+    assert.equal(selfDel.status, 400);
+
+    const evalDel = await fetch(`${base}/${evalId}`, { method: 'DELETE', headers });
+    assert.equal(evalDel.status, 200);
+    assert.equal(store.users.byId(evalId), undefined);
+
+    const studentDel = await fetch(`${base}/${studentId}`, { method: 'DELETE', headers });
+    assert.equal(studentDel.status, 200);
+    assert.equal(store.users.byId(studentId), undefined);
+    assert.ok(store.users.byId(adminId));
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    store.db.close();
+    await rm(directory, { recursive: true, force: true });
   }
 });

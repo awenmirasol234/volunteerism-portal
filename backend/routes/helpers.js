@@ -2,7 +2,7 @@ import path from 'node:path';
 import { canReviewActivity, ownsActivity } from '../permissions.js';
 import { compressPhoto, PHOTO_DIRECTORY, removeFile } from '../uploads.js';
 import { now, requireAuth, requireRole } from '../auth.js';
-import { ROLES } from '../constants.js';
+import { PHOTO_LIMITS, ROLES } from '../constants.js';
 
 export function asId(value) {
   const id = Number(value);
@@ -73,7 +73,10 @@ export function handle(handler) {
 export function uploadErrorHandler(error, _request, response, next) {
   if (!error) return next();
   if (error.name === 'MulterError') {
-    response.status(400).json({ error: `Photo upload failed: ${error.message}` });
+    const detail = error.code === 'LIMIT_UNEXPECTED_FILE' || error.code === 'LIMIT_FILE_COUNT'
+      ? `You can upload at most ${PHOTO_LIMITS.maxFiles} photos per activity`
+      : `Photo upload failed: ${error.message}`;
+    response.status(400).json({ error: detail });
     return;
   }
   next(error);

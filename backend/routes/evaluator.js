@@ -62,7 +62,10 @@ export function createEvaluatorRouter(store) {
       store.transaction(() => {
         store.evaluations.create(id, request.user.id, evaluation.status, evaluation.remarks, now());
         store.evaluations.updateActivityStatus(id, evaluation.status, now());
-        audit(store, request.user.id, 'ACTIVITY_EVALUATED', 'ACTIVITY', id, JSON.stringify(evaluation));
+        const details = evaluation.remarks
+          ? `${evaluation.status}: ${evaluation.remarks}`
+          : evaluation.status;
+        audit(store, request.user.id, 'ACTIVITY_EVALUATED', 'ACTIVITY', id, details);
       });
       response.json({ activity: bundle(store, id) });
     }));
