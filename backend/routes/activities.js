@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { Router } from 'express';
-import { now, requireAuth } from '../auth.js';
+import { now, publicUser, requireAuth } from '../auth.js';
 import { canEditActivity } from '../permissions.js';
 import {
   cleanActivityFields,
@@ -28,7 +28,7 @@ export function createActivitiesRouter(store) {
 
   router.get('/student/dashboard', ...students, handle(async (request, response) => {
     response.json({
-      user: request.user,
+      user: publicUser(request.user),
       stats: store.activities.statsForStudent(request.user.id),
       activities: store.activities.listByStudent(request.user.id),
     });
